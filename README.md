@@ -4,7 +4,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.4.0-pre.2, read-only.** Connects to your Miniserver with its own login and shows
+**Status: 0.4.0-pre.3, read-only.** Connects to your Miniserver with its own login and shows
 three sensors: **Rooms**, **Categories** and **Wallbox blocks**. Adds an **Add Loxone block**
 dialog that saves a Wallbox block as a draft in Home Assistant (type, name, room, category
 and the entities for its inputs). Drafts are not sent to the Miniserver yet; it never writes

@@ -57,7 +57,7 @@
     "block": {
       "initiate_flow": {
         "user": "Add Loxone block",
-        "reconfigure": "Edit block"
+        "reconfigure": "Edit Loxone block"
       },
       "entry_type": "Loxone block",
       "step": {
@@ -66,31 +66,33 @@
           "description": "Choose the block type and where it goes. Nothing is written to the Miniserver: the block is saved as a draft.",
           "data": {
             "block_type": "Block type",
-            "name": "Name",
+            "name": "Block name",
             "room": "Room",
             "category": "Category"
           },
           "data_description": {
-            "room": "Pick a room, or type a name to create a new room later.",
-            "category": "Optional. Pick a category, or type a new name."
+            "block_type": "The Loxone function block to create.",
+            "name": "Name of the block in the Loxone app and in Home Assistant.",
+            "room": "Room the block appears in, in the Loxone app. Pick one, or type a new name.",
+            "category": "Optional. Category in the Loxone app. Pick one, or type a new name."
           }
         },
         "inputs": {
           "title": "{block} inputs",
-          "description": "Pick the Home Assistant entity for each input. Units are converted to what Loxone expects (for example W to kW, Wh to kWh).",
+          "description": "Pick the Home Assistant entity that feeds each input of the {block} block. Values are converted to the units Loxone expects.",
           "data": {
-            "vc": "Vc: Vehicle connected",
-            "cac": "Cac: Charging active (optional)",
-            "cp": "Cp: Charging power",
-            "mr": "Mr: Meter reading (optional, fills the energy statistics)",
-            "soc": "SoC: Vehicle state of charge (optional)"
+            "vc": "Vehicle connected (Vc)",
+            "cac": "Charging active (Cac)",
+            "cp": "Charging power (Cp)",
+            "mr": "Meter reading (Mr)",
+            "soc": "Vehicle state of charge (SoC)"
           },
           "data_description": {
-            "vc": "On/off entity, for example the charger's car connected sensor.",
-            "cac": "If left empty, Loxone derives it from Vc and Cp.",
-            "cp": "Power sensor in W or kW.",
-            "mr": "Total energy sensor in Wh or kWh.",
-            "soc": "Battery sensor in %."
+            "vc": "Required. On when a car is plugged in, for example the charger's car-connected sensor.",
+            "cac": "Optional. On while the car is charging. If empty, Loxone treats charging as active when a car is connected and the power is above the minimum.",
+            "cp": "Required. Current charging power in W or kW, sent to Loxone in kW. Shown as power and in the power chart in the Loxone app.",
+            "mr": "Optional. The charger's total energy counter in Wh or kWh, sent in kWh. Fills the day, week, month and year totals and the meter chart in the Loxone app.",
+            "soc": "Optional. The car's battery level in %."
           }
         },
         "confirm": {
