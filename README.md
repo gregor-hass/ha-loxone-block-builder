@@ -6,7 +6,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.5.0-pre.3.** Connects to your Miniserver with its own login. Shows
+**Status: 0.5.0-pre.4.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). It never writes to or
@@ -34,16 +34,32 @@ You now have a device called **Loxone Block Builder** with the three sensors.
    (required), **Cac** charging active, **Cp** charging power in W or kW (required),
    **Mr** meter reading in Wh or kWh (fills the energy statistics), **SoC** state of charge.
 3. Check the summary.
-4. Choose whether to back up the current program first (recommended).
-5. The changed program is generated from your hand-built block of the same type (it is
-   copied: new IDs, new name, room and category) and checked: ZIP, LoxCC checksum, XML,
-   no duplicate IDs, every new reference resolves, and the file reads back identically.
-   You get download links (valid 30 minutes). Nothing is sent to the Miniserver.
-6. **Finish** saves the draft as its own device with a **Status** sensor (`Draft`).
-   Edit it later with the block's **⋮ → Reconfigure**.
+4. Choose whether to back up the current program first (recommended). If the backup
+   fails, nothing is generated.
+5. A **Working…** page is shown while the program is read from the Miniserver (read-only)
+   and the block is added to a copy. The copy is made from your hand-built block of the
+   same type (new IDs, new name, room and category) and checked: package, LoxCC checksum,
+   XML, no duplicate IDs, every new reference resolves, and the file reads back identically.
+6. The **result** page starts with ✅ or ❌ and lists what was done, step by step: program
+   read, backup saved (with paths), objects added, checks passed or failed, and the
+   download links (valid 30 minutes). It always says that nothing was written to the
+   Miniserver, and what **Finish** will save.
+7. **Finish** saves the draft as its own device with a **Status** sensor (`Draft`), also
+   when generating failed. Edit it later with the block's **⋮ → Reconfigure**.
 
 A block type can only be generated if the program already has one block of that type
 built by hand in Loxone Config; it is used as the template.
+
+### Texts missing, a page blank, or field names like `backup_first`?
+
+The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
+After an update that adds dialog pages, it may still use the old texts. Every page of the
+dialog ends with a line like *Loxone Block Builder 0.5.0-pre.4*. If that line is missing
+or shows an older version, the app is showing old texts:
+
+- **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
+  cache**, or close the app fully and open it again.
+- **Browser:** reload the page (Ctrl+F5).
 
 ## Back up the Miniserver program
 

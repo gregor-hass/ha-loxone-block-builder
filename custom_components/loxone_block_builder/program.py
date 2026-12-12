@@ -40,11 +40,29 @@ def sha256(data: bytes) -> str:
 
 
 def newest_archive(listing: str) -> str:
-    """Name of the newest program archive in a /dev/fslist/prog listing."""
-    files = re.findall(r"\b(sps_\d+_(\d+)\.(?:zip|LoxCC))\s*$", listing, re.M)
+    """Name of the newest program in a /dev/fslist/prog listing.
+
+    The Miniserver keeps each saved program as sps_<n>_<timestamp>.zip and often also
+    as a plain sps_<n>_<timestamp>.LoxCC. Take the newest timestamp; of that program
+    prefer the ZIP (it is the complete package an upload needs), else the LoxCC.
+    """
+    files = re.findall(r"\b(sps_\d+_(\d+)\.(zip|LoxCC))\s*$", listing, re.M | re.I)
     if not files:
-        raise ProgramError("No program archive on the Miniserver")
-    return max(files, key=lambda f: (f[1], f[0]))[0]
+        raise ProgramError("No program file (sps_*.zip or sps_*.LoxCC) on the Miniserver")
+    newest = max(stamp for _, stamp, _ in files)
+    of_newest = [(name, ext.lower()) for name, stamp, ext in files if stamp == newest]
+    return min(of_newest, key=lambda f: (f[1] != "zip", f[0]))[0]
+
+
+def is_loxcc(raw: bytes) -> bool:
+    """True if the bytes are a plain LoxCC file (not a ZIP)."""
+    return len(raw) >= 4 and struct.unpack("<I", raw[:4])[0] == LOXCC_MAGIC
+
+
+def _describe(raw: bytes) -> str:
+    """Size and first bytes, to say what a file that is not a program looks like."""
+    head = raw[:4].hex(" ") or "nothing"
+    return f"{len(raw):,} bytes, starts with {head}"
 
 
 def decode_loxcc(data: bytes) -> bytes:
@@ -136,10 +154,21 @@ def check_archive(name: str, raw: bytes) -> tuple[ProgramCheck, bytes | None]:
             result.problems.append(problem)
         return passed
 
+    if is_loxcc(raw):
+        # A plain program file: no package around it, so only the program checks run.
+        result.member = ""
+        try:
+            xml = decode_loxcc(raw)
+            check("loxcc_crc", True, "")
+        except ProgramError as err:
+            check("loxcc_crc", False, str(err))
+            return result, None
+        return _check_xml(result, xml, check)
     try:
         archive = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile:
-        check("zip_valid", False, "Not a valid ZIP archive")
+        check("zip_valid", False,
+              f"{name} is neither a ZIP archive nor a LoxCC program ({_describe(raw)})")
         return result, None
     with archive:
         names = archive.namelist()
@@ -164,7 +193,11 @@ def check_archive(name: str, raw: bytes) -> tuple[ProgramCheck, bytes | None]:
             check("structure_json", True, "")
         except (KeyError, ValueError):
             check("structure_json", False, "LoxAPP3.json in the archive is not valid JSON")
+    return _check_xml(result, xml, check)
 
+
+def _check_xml(result: ProgramCheck, xml: bytes, check) -> tuple[ProgramCheck, bytes | None]:
+    """Checks on the program XML itself."""
     try:
         root = ET.fromstring(xml)
         check("xml_wellformed", True, "")
@@ -186,8 +219,9 @@ def backup(folder: Path, name: str, raw: bytes, xml: bytes) -> dict[str, str]:
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     base = folder / f"{stamp}_{Path(name).stem}"
+    original = base.with_suffix(".LoxCC" if is_loxcc(raw) else ".zip")
     files = {
-        base.with_suffix(".zip"): raw,
+        original: raw,
         base.with_suffix(".Loxone"): b"\xef\xbb\xbf" + xml.removeprefix(b"\xef\xbb\xbf"),
     }
     meta = {
@@ -207,7 +241,7 @@ def backup(folder: Path, name: str, raw: bytes, xml: bytes) -> dict[str, str]:
             os.fsync(handle.fileno())
         if path.read_bytes() != data:
             raise ProgramError(f"Backup read-back failed for {path.name}")
-    return {"zip": str(base.with_suffix(".zip")), "project": str(base.with_suffix(".Loxone")),
+    return {"zip": str(original), "project": str(base.with_suffix(".Loxone")),
             "sha256": meta["sha256"]}
 
 

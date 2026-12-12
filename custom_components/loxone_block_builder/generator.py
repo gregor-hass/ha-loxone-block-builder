@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 
-from .program import ProgramError, check_archive, decode_loxcc, encode_loxcc
+from .program import ProgramError, check_archive, decode_loxcc, encode_loxcc, is_loxcc
 
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{16}$")
 
@@ -45,7 +45,7 @@ class GenerateResult:
     @property
     def ok(self) -> bool:
         """True if every check passed."""
-        return not self.problems and self.archive is not None
+        return not self.problems and self.project is not None
 
 
 def identities(root: ET.Element) -> Counter:
@@ -255,11 +255,19 @@ def generate(
     verify_xml(xml, new_xml, result)
     if result.problems:
         return result
-    archive = build_archive(raw, original_check.member, new_xml)
-    final_check, final_xml = check_archive("sps_new.zip", archive)
-    for label, ok in final_check.checks.items():
-        result.checks[f"archive_{label}"] = ok
-    result.problems += ["Changed archive: " + p for p in final_check.problems]
+    if is_loxcc(raw):
+        result.warnings.append(
+            "The newest program on the Miniserver is a plain LoxCC file without its ZIP "
+            "package, so only the .Loxone file is made (an upload will need the ZIP)."
+        )
+        archive = None
+        final_xml = decode_loxcc(encode_loxcc(new_xml))
+    else:
+        archive = build_archive(raw, original_check.member, new_xml)
+        final_check, final_xml = check_archive("sps_new.zip", archive)
+        for label, ok in final_check.checks.items():
+            result.checks[f"archive_{label}"] = ok
+        result.problems += ["Changed archive: " + p for p in final_check.problems]
     if final_xml != new_xml or decode_loxcc(encode_loxcc(new_xml)) != new_xml:
         result.checks["round_trip"] = False
         result.problems.append("Changed program does not read back identically")

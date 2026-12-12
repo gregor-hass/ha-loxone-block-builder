@@ -5,8 +5,10 @@ from __future__ import annotations
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+import asyncio
 from unittest.mock import patch
 
 from custom_components.loxone_block_builder.const import DOMAIN
@@ -20,6 +22,7 @@ def _fake_program():
     result, xml = check_archive("sps_1.zip", raw)
 
     async def fake(hass, data):
+        await asyncio.sleep(0)  # like a real download: the progress page is shown
         return "sps_1.zip", raw, result, xml
 
     return patch("custom_components.loxone_block_builder.block_flow.async_check_program", fake)
@@ -42,6 +45,57 @@ def _ha_entities(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.power", "0", {"unit_of_measurement": "W", "device_class": "power"})
     hass.states.async_set("sensor.energy", "10425205", {"unit_of_measurement": "Wh", "device_class": "energy"})
     hass.states.async_set("sensor.temp", "20", {"unit_of_measurement": "°C"})
+
+
+async def _generate(hass: HomeAssistant, flow_id: str, backup_first: bool, program=None):
+    """Submit the backup page, wait on the progress page, land on the result."""
+    with program or _fake_program():
+        result = await hass.config_entries.subentries.async_configure(
+            flow_id, {"backup_first": backup_first}
+        )
+        if program is None:
+            assert result["type"] is FlowResultType.SHOW_PROGRESS
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            assert result["progress_action"] == "generate"
+            assert result["description_placeholders"]["version"]
+            await hass.async_block_till_done()
+            result = await hass.config_entries.subentries.async_configure(flow_id)
+    # A failed or quick run may skip the progress page; it always lands on the result.
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "result"
+    return result
+
+
+async def test_generation_error_is_reported(hass: HomeAssistant, mock_fetch) -> None:
+    """A program that is not a ZIP shows a clear error, and the draft can still be saved."""
+    entry = await _setup(hass)
+    _ha_entities(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "block"), context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"block_type": "wallbox", "name": "Broken", "room": "Garage"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
+    )
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    bad = b"<html>not a program</html>"
+    check, xml = check_archive("sps_1_20260101000000.zip", bad)
+
+    async def fake(hass, data):
+        return "sps_1_20260101000000.zip", bad, check, xml
+
+    result = await _generate(
+        hass, result["flow_id"], backup_first=True,
+        program=patch("custom_components.loxone_block_builder.block_flow.async_check_program", fake),
+    )
+    report = result["description_placeholders"]["report"]
+    assert report.startswith("## ❌ Program not generated")
+    assert "neither a ZIP archive nor a LoxCC program" in report and "3c 68 74 6d" in report
+    assert "No backup and no change were made" in report
+    assert "Nothing was written to the Miniserver" in report
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 async def test_setup_dialog(hass: HomeAssistant, mock_fetch) -> None:
@@ -93,14 +147,16 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
 
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["step_id"] == "backup"
-    with _fake_program():
-        result = await hass.config_entries.subentries.async_configure(
-            result["flow_id"], {"backup_first": False}
-        )
+    result = await _generate(hass, result["flow_id"], backup_first=False)
     assert result["step_id"] == "result"
     report = result["description_placeholders"]["report"]
+    assert result["description_placeholders"]["version"]
+    assert report.startswith("## ✅ Changed program ready")
+    assert "✅ Read the current program `sps_1.zip`" in report
+    assert "No backup made" in report
     assert "Wallbox2: Wallbox HA" in report and "/api/loxone_block_builder/download/" in report
-    assert "Nothing was sent to the Miniserver" in report
+    assert "Nothing was written to the Miniserver" in report
+    assert "save **Wallbox HA** as a draft" in report
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
@@ -114,6 +170,10 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     status = next(s for s in hass.states.async_all("sensor") if s.entity_id.endswith("_status"))
     assert status.state == "draft"
     assert status.attributes["inputs"]["Cp"] == "sensor.power"
+    registry = dr.async_get(hass)
+    hub = registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    block = registry.async_get_device(identifiers={(DOMAIN, subentry.subentry_id)})
+    assert block.via_device_id == hub.id and block.name == "Wallbox HA"
 
     # Same name again is refused
     result = await hass.config_entries.subentries.async_init(
@@ -129,7 +189,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
         (entry.entry_id, "block"),
         context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry.subentry_id},
     )
-    assert result["step_id"] == "block"
+    assert result["step_id"] == "edit"
     shown = {k.schema: k.description for k in result["data_schema"].schema}
     assert shown["room"]["suggested_value"] == "Carport"
     assert shown["category"]["suggested_value"] == "Energy"
@@ -143,11 +203,10 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     )
     assert "(new room)" in result["description_placeholders"]["summary"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
-    with _fake_program():
-        result = await hass.config_entries.subentries.async_configure(
-            result["flow_id"], {"backup_first": True}
-        )
-    assert "Backup saved" in result["description_placeholders"]["report"]
+    result = await _generate(hass, result["flow_id"], backup_first=True)
+    report = result["description_placeholders"]["report"]
+    assert "✅ Backup saved and read back" in report
+    assert "save the changes to the draft" in report
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()

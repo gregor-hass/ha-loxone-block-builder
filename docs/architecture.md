@@ -65,7 +65,7 @@ custom_components/loxone_block_builder/
 6. **Engine**: Wallbox generation, backup and rollback.
 7. **Sync**, then **Apply later**, then **Room Comfort Controller**.
 
-## Generating the program (0.5.0-pre.2, download only)
+## Generating the program (since 0.5.0-pre.2, download only)
 
 `generator.py` copies the hand-built block of the same type plus the objects wired to it
 through connectors (its virtual inputs), gives every copied UUID a new one (references
@@ -74,6 +74,19 @@ inserts the copies right after the originals (the rest of the XML stays byte for
 re-stamps the Document (Date, DateS, NumO) and LoxAPP3.json `lastModified`, then checks:
 well-formed XML, no duplicate IDs, every new reference resolves, archive checks, LoxCC
 round trip. The dialog offers the result as a download.
+
+Which file is read: `/dev/fslist/prog` lists each saved program as
+`sps_<n>_<timestamp>.zip` and often also as `sps_<n>_<timestamp>.LoxCC`. The newest
+timestamp wins; of that program the ZIP is preferred (an upload needs the whole package),
+else the plain LoxCC is read, which gives the .Loxone download only. A file that is
+neither is reported with its size and first bytes. (Up to 0.5.0-pre.3 a non-ZIP could be
+picked, giving "Not a valid ZIP archive".)
+
+Dialog: the backup page leads to a progress page (`async_show_progress`) while the
+program is read and changed, then to the result page. The result report always lists
+what was done (✅/⚠️/❌ per step), states that nothing was written to the Miniserver and
+what Finish saves. Every page ends with the integration version from a placeholder; if
+it is missing, the app is showing translations it loaded before an update.
 
 Not known yet, to verify with Loxone Config on the downloaded file: whether copied
 virtual inputs need new names/addresses for the Loxone app, whether objects need new

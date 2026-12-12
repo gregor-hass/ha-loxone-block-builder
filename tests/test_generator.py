@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from custom_components.loxone_block_builder.generator import generate
-from custom_components.loxone_block_builder.program import check_archive, decode_loxcc
+from custom_components.loxone_block_builder.program import check_archive, decode_loxcc, encode_loxcc
 
 from .test_program import XML, _archive
 
@@ -74,3 +74,14 @@ def test_refuses_without_template() -> None:
 def test_refuses_existing_name() -> None:
     result = _run(name="Wallbox_Cp")
     assert not result.ok and "already exists" in result.problems[0]
+
+
+def test_generate_from_plain_loxcc() -> None:
+    """A plain LoxCC program gives the .Loxone file, no package, and says so."""
+    result = generate(
+        encode_loxcc(PROGRAM), control_type="Wallbox2", template_room=ROOM_OLD,
+        template_cat=None, name="Wallbox testing", room_uuid=ROOM_NEW, cat_uuid=None,
+    )
+    assert result.ok, result.problems
+    assert result.archive is None and result.project
+    assert any("plain LoxCC" in w for w in result.warnings)

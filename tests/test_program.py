@@ -8,6 +8,8 @@ from __future__ import annotations
 import io
 import zipfile
 
+import pytest
+
 from custom_components.loxone_block_builder.program import (
     backup,
     check_archive,
@@ -15,6 +17,7 @@ from custom_components.loxone_block_builder.program import (
     encode_loxcc,
     extract_template,
     newest_archive,
+    ProgramError,
 )
 
 XML = b"""<?xml version="1.0" encoding="utf-8"?>
@@ -56,6 +59,27 @@ def test_loxcc_round_trip() -> None:
 def test_newest_archive() -> None:
     listing = "- 100 Jan 01 sps_101_20260101120000.zip\n- 100 Jan 02 sps_102_20260102120000.zip\n"
     assert newest_archive(listing) == "sps_102_20260102120000.zip"
+
+
+def test_newest_archive_prefers_zip_of_newest() -> None:
+    both = "sps_9_20260102120000.LoxCC\nsps_9_20260102120000.zip\nsps_8_20260101120000.zip\n"
+    assert newest_archive(both) == "sps_9_20260102120000.zip"
+    # Newest only as LoxCC: take it rather than an older program.
+    only = "sps_8_20260101120000.zip\nsps_9_20260102120000.LoxCC\n"
+    assert newest_archive(only) == "sps_9_20260102120000.LoxCC"
+    with pytest.raises(ProgramError):
+        newest_archive("sps_new.zip\n")
+
+
+def test_plain_loxcc_is_checked() -> None:
+    result, xml = check_archive("sps_1.LoxCC", encode_loxcc(XML))
+    assert result.ok, result.problems
+    assert xml == XML and "zip_valid" not in result.checks
+
+
+def test_not_a_program_says_what_it_got() -> None:
+    result, xml = check_archive("sps_1.zip", b"<html>")
+    assert xml is None and "neither a ZIP archive nor a LoxCC program" in result.problems[0]
 
 
 def test_check_passes() -> None:

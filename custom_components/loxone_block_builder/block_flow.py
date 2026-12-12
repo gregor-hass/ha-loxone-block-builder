@@ -6,6 +6,7 @@ to the Miniserver here.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
@@ -26,6 +27,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .blocks import BLOCK_TYPES, KINDS, BlockDefinition
+from .const import VERSION
 from .downloads import async_add_download
 from .generator import generate
 from .miniserver import CannotConnect, InvalidAuth, named_items
@@ -49,6 +51,25 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         """Initialize."""
         self._data: dict[str, Any] = {}
         self._report: str = ""
+        self._backup_first: bool = True
+        self._task: asyncio.Task[str] | None = None
+        self._result_shown = False
+
+    # ---- every page carries the version line ----------------------------
+
+    def async_show_form(self, **kwargs: Any) -> SubentryFlowResult:
+        """Show a form; adds the version placeholder used by every page."""
+        kwargs["description_placeholders"] = {
+            **(kwargs.get("description_placeholders") or {}), "version": VERSION
+        }
+        return super().async_show_form(**kwargs)
+
+    def async_show_progress(self, **kwargs: Any) -> SubentryFlowResult:
+        """Show a progress page; adds the version placeholder."""
+        kwargs["description_placeholders"] = {
+            **(kwargs.get("description_placeholders") or {}), "version": VERSION
+        }
+        return super().async_show_progress(**kwargs)
 
     # ---- helpers -------------------------------------------------------
 
@@ -93,7 +114,11 @@ class BlockSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         """Edit an existing block."""
         self._data = dict(self._get_reconfigure_subentry().data)
-        return await self.async_step_block()
+        return await self.async_step_edit()
+
+    async def async_step_edit(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Same form as adding, with its own title and texts."""
+        return await self.async_step_block(user_input)
 
     # ---- step 1: type and placement -----------------------------------
 
@@ -157,7 +182,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             CONF_CATEGORY: _value_of(self._data.get(CONF_CATEGORY)),
         }
         return self.async_show_form(
-            step_id="block",
+            step_id="edit" if self.source == "reconfigure" else "block",
             data_schema=self.add_suggested_values_to_schema(
                 schema, {k: v for k, v in suggested.items() if v}
             ),
@@ -223,16 +248,36 @@ class BlockSubentryFlow(ConfigSubentryFlow):
     async def async_step_backup(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Ask whether to back up the program before generating the change."""
         if user_input is not None:
-            self._report = await self._generate(user_input[CONF_BACKUP_FIRST])
-            return await self.async_step_result()
+            self._backup_first = user_input[CONF_BACKUP_FIRST]
+            self._result_shown = False
+            return await self.async_step_generate()
         return self.async_show_form(
             step_id="backup",
             data_schema=vol.Schema({vol.Required(CONF_BACKUP_FIRST, default=True): bool}),
         )
 
+    async def async_step_generate(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Read, back up and change the program while a progress page is shown."""
+        if self._task is None:
+            self._task = self.hass.async_create_task(self._generate(self._backup_first))
+        if not self._task.done():
+            return self.async_show_progress(
+                step_id="generate",
+                progress_action="generate",
+                progress_task=self._task,
+            )
+        try:
+            self._report = self._task.result()
+        except Exception as err:  # noqa: BLE001 - shown to the user, never raised
+            self._report = f"❌ Something went wrong while generating: {err}"
+        self._task = None
+        return self.async_show_progress_done(next_step_id="result")
+
     async def async_step_result(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Show checks and download links; finishing saves the draft."""
-        if user_input is not None:
+        # Only a submit of this page finishes: when generation ends at once, Home
+        # Assistant passes the backup page's answer on to here.
+        if user_input is not None and self._result_shown:
             if self.source == "reconfigure":
                 return self.async_update_and_abort(
                     self._get_entry(),
@@ -241,6 +286,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                     data=self._data,
                 )
             return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
+        self._result_shown = True
         return self.async_show_form(
             step_id="result",
             data_schema=vol.Schema({}),
@@ -248,26 +294,64 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         )
 
     async def _generate(self, backup_first: bool) -> str:
-        """Download, optionally back up, generate and check. Returns markdown."""
+        """Read, optionally back up, generate and check. Returns a markdown report.
+
+        The report always says what was done, what failed and what happens next.
+        """
         entry = self._get_entry()
         definition = self._definition()
-        lines: list[str] = []
+        block = self._data[CONF_NAME]
+        done: list[str] = []
+        finish = (
+            f"Press **Finish** to save the changes to the draft **{block}** in Home Assistant."
+            if self.source == "reconfigure"
+            else f"Press **Finish** to save **{block}** as a draft in Home Assistant."
+        )
+        untouched = "🔒 Nothing was written to the Miniserver and it was not restarted."
+
+        def report(ok: bool, headline: str, *extra: str) -> str:
+            parts = [f"## {'✅' if ok else '❌'} {headline}", "**What was done:**", *done, *extra]
+            parts += [untouched, finish]
+            return "\n\n".join(parts)
+
+        # 1. Read the program (read-only).
         try:
             name, raw, check, xml = await async_check_program(self.hass, dict(entry.data))
         except (CannotConnect, InvalidAuth, ProgramError) as err:
-            return f"❌ Could not read the program from the Miniserver: {err}"
-        if backup_first:
-            if xml is None or not check.ok:
-                return "❌ The current program failed a check, so no backup and no change:\n" + "\n".join(
-                    f"- {p}" for p in check.problems
-                )
-            files = await self.hass.async_add_executor_job(
-                save_backup, backup_folder(self.hass), name, raw, xml
+            done.append(f"❌ Reading the program from the Miniserver failed: {err}")
+            return report(False, "Program not generated",
+                          "Check the connection and try again (Edit the block, then Next).")
+        if check.ok:
+            done.append(
+                f"✅ Read the current program `{name}` from the Miniserver "
+                f"({check.size:,} bytes, format {check.format}, {check.objects:,} objects)."
             )
-            lines.append(f"✅ Backup saved: `{files['project']}`")
         else:
-            lines.append("⚠️ No backup made.")
+            done.append(f"❌ Read `{name}` from the Miniserver, but it failed a check:")
+            done += [f"- {p}" for p in check.problems]
+            done.append("⏭️ No backup and no change were made.")
+            return report(False, "Program not generated",
+                          "If the newest program is incomplete, open the project in Loxone "
+                          "Config and save it to the Miniserver once, then try again.")
 
+        # 2. Back up (optional).
+        if backup_first:
+            try:
+                files = await self.hass.async_add_executor_job(
+                    save_backup, backup_folder(self.hass), name, raw, xml
+                )
+            except (OSError, ProgramError) as err:
+                done.append(f"❌ Backup failed: {err}")
+                done.append("⏭️ No change was generated, because you asked for a backup first.")
+                return report(False, "Program not generated")
+            done.append(
+                f"✅ Backup saved and read back: `{files['project']}` (open in Loxone Config) "
+                f"and `{files['zip']}`."
+            )
+        else:
+            done.append("⚠️ No backup made (you chose to skip it).")
+
+        # 3. Generate and check the changed program (in memory).
         structure = self._structure() or {}
         template = next(
             (
@@ -286,33 +370,41 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                 template_uuid=template[0],
                 template_room=template[1].get("room"),
                 template_cat=template[1].get("cat"),
-                name=self._data[CONF_NAME],
+                name=block,
                 room_uuid=room.get("uuid"),
                 cat_uuid=cat.get("uuid"),
             )
         )
         if result.added:
-            lines.append("**Added:** " + ", ".join(result.added))
-        lines.append("**Checks:** " + " ".join(
-            f"{'✅' if ok else '❌'} {label}" for label, ok in result.checks.items()
-        ))
-        lines += [f"⚠️ {w}" for w in result.warnings]
+            done.append(f"✅ Added {len(result.added)} objects: " + ", ".join(result.added))
+        passed = [label for label, ok in result.checks.items() if ok]
+        failed = [label for label, ok in result.checks.items() if not ok]
+        if passed:
+            done.append(f"✅ {len(passed)} checks passed: " + ", ".join(passed))
+        if failed:
+            done.append(f"❌ {len(failed)} checks failed: " + ", ".join(failed))
+        done += [f"⚠️ {w}" for w in result.warnings]
         if not result.ok:
-            lines += [f"❌ {p}" for p in result.problems]
-            lines.append("\nNo program was generated. The draft is still saved when you finish.")
-            return "\n\n".join(lines)
-        safe = "".join(ch if ch.isalnum() else "_" for ch in self._data[CONF_NAME])
-        project_url = async_add_download(self.hass, f"{safe}.Loxone", result.project)
-        archive_url = async_add_download(self.hass, f"{safe}_sps_new.zip", result.archive)
-        lines.append(
-            f"**Download:** [{safe}.Loxone]({project_url}) (open in Loxone Config) · "
-            f"[{safe}_sps_new.zip]({archive_url}) (archive). Links work for 30 minutes."
+            done += [f"❌ {p}" for p in result.problems]
+            return report(False, "Program not generated",
+                          "No file was made. Your draft is kept.")
+
+        # 4. Offer the files.
+        safe = "".join(ch if ch.isalnum() else "_" for ch in block)
+        links = [f"[{safe}.Loxone]({async_add_download(self.hass, f'{safe}.Loxone', result.project)}) "
+                 "(open in Loxone Config to review)"]
+        if result.archive is not None:
+            url = async_add_download(self.hass, f"{safe}_sps_new.zip", result.archive)
+            links.append(f"[{safe}_sps_new.zip]({url}) (program package)")
+        return report(
+            True,
+            f"Changed program ready: {block} added",
+            "**Download (links work for 30 minutes):** " + " · ".join(links),
+            "⚠️ The files contain your Loxone users and passwords: keep them private.",
+            "**Next:** open the .Loxone file in Loxone Config and check the block. "
+            "Do not save it to the Miniserver yet; uploading from here comes in a later "
+            "version, and only after you confirm it.",
         )
-        lines.append(
-            "Nothing was sent to the Miniserver. The files contain your Loxone users and "
-            "passwords: keep them private."
-        )
-        return "\n\n".join(lines)
 
 
 def _value_of(item: dict[str, Any] | None) -> str | None:
