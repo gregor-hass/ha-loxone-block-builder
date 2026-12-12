@@ -2,16 +2,36 @@
   "config": {
     "step": {
       "user": {
-        "title": "Loxone Block Builder",
-        "description": "Choose the PyLoxone Miniserver to use. Loxone Block Builder reuses its connection and only reads from it.",
+        "title": "Loxone Miniserver",
+        "description": "Enter the Miniserver address and a Loxone user. Loxone Block Builder only reads from the Miniserver in this version.",
         "data": {
-          "pyloxone_entry_id": "Miniserver (PyLoxone)"
+          "host": "Host (IP, hostname or Cloud DNS address)",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password",
+          "verify_ssl": "Verify SSL certificate"
+        },
+        "data_description": {
+          "host": "For example 192.168.1.10 or https://<your-cloud-dns-address>. Use port 443 for HTTPS."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in to the Miniserver again",
+        "description": "The Miniserver rejected the stored login. Enter it again.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
         }
       }
     },
+    "error": {
+      "cannot_connect": "Could not reach the Miniserver. Check host, port and SSL.",
+      "invalid_auth": "The Miniserver rejected the username or password.",
+      "unknown": "Unexpected error. See the Home Assistant log."
+    },
     "abort": {
       "already_configured": "This Miniserver is already set up.",
-      "no_pyloxone": "No running PyLoxone integration found. Set up PyLoxone first."
+      "reauth_successful": "Login updated."
     }
   },
   "entity": {

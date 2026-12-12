@@ -1,8 +1,12 @@
 """Constants for Loxone Block Builder."""
 
+from datetime import timedelta
+
 DOMAIN = "loxone_block_builder"
 
-# The PyLoxone integration (https://github.com/JoDehli/PyLoxone) we reuse.
-PYLOXONE_DOMAIN = "loxone"
+DEFAULT_PORT = 443
 
-CONF_PYLOXONE_ENTRY_ID = "pyloxone_entry_id"
+STRUCTURE_FILE_PATH = "/data/LoxAPP3.json"
+
+# The structure file only changes when a new program is uploaded.
+UPDATE_INTERVAL = timedelta(minutes=10)

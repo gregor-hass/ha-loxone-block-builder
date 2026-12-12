@@ -1,0 +1,85 @@
+"""Read-only client for the Loxone Miniserver.
+
+The only request is a GET of the structure file (LoxAPP3.json). Nothing is
+written to or restarted on the Miniserver.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import aiohttp
+
+from .const import STRUCTURE_FILE_PATH
+
+
+class CannotConnect(Exception):
+    """The Miniserver could not be reached."""
+
+
+class InvalidAuth(Exception):
+    """The Miniserver rejected the username or password."""
+
+
+def base_url(host: str, port: int) -> str:
+    """Build the base URL from a host (with or without scheme) and a port."""
+    host = host.strip().rstrip("/")
+    if host.startswith(("http://", "https://")):
+        scheme, rest = host.split("://", 1)
+    else:
+        scheme, rest = ("https" if port == 443 else "http"), host
+    default_port = 443 if scheme == "https" else 80
+    hostpart = rest.split("/", 1)[0]
+    if port != default_port and ":" not in hostpart:
+        hostpart = f"{hostpart}:{port}"
+    return f"{scheme}://{hostpart}"
+
+
+async def fetch_structure(
+    session: aiohttp.ClientSession,
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    verify_ssl: bool = True,
+) -> dict[str, Any]:
+    """Download and parse the structure file."""
+    url = base_url(host, port) + STRUCTURE_FILE_PATH
+    try:
+        async with session.get(
+            url,
+            auth=aiohttp.BasicAuth(username, password),
+            ssl=None if verify_ssl else False,
+            timeout=aiohttp.ClientTimeout(total=30),
+        ) as resp:
+            if resp.status in (401, 403):
+                raise InvalidAuth(f"HTTP {resp.status}")
+            if resp.status != 200:
+                raise CannotConnect(f"HTTP {resp.status} from {url}")
+            data = await resp.json(content_type=None)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+        raise CannotConnect(str(err)) from err
+    if not isinstance(data, dict) or "msInfo" not in data:
+        raise CannotConnect("Response is not a Loxone structure file")
+    return data
+
+
+def named_items(structure: dict[str, Any], key: str) -> list[dict[str, str]]:
+    """Return rooms or categories (key 'rooms' or 'cats') as a sorted name/uuid list."""
+    items = structure.get(key) or {}
+    result = [
+        {"name": item.get("name", ""), "uuid": item.get("uuid", uuid)}
+        for uuid, item in items.items()
+    ]
+    return sorted(result, key=lambda item: item["name"].casefold())
+
+
+def controls_of_type(structure: dict[str, Any], control_type: str) -> list[dict[str, Any]]:
+    """Return the controls (blocks) of one type, for example 'Wallbox2'."""
+    controls = structure.get("controls") or {}
+    return [
+        {"name": c.get("name", ""), "uuid": uuid, "room": c.get("room"), "cat": c.get("cat")}
+        for uuid, c in controls.items()
+        if c.get("type") == control_type
+    ]

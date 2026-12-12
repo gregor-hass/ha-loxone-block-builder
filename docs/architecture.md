@@ -7,13 +7,11 @@ explicit approval of that specific change. There is one Miniserver (a Go Gen 2 i
 house) and no test unit, so every write is a production change. The apply step will always
 show the dry-run diff and wait for a confirm.
 
-## Connection: reuse PyLoxone
+## Connection: standalone
 
-The integration does not log in to the Miniserver itself. It reuses the connection of the
-[PyLoxone](https://github.com/JoDehli/PyLoxone) integration: the setup dialog picks a
-PyLoxone entry, and the structure file is read from PyLoxone's coordinator in memory
-(`hass.data["loxone"][entry_id].miniserver.lox_config.json`). This depends on PyLoxone
-internals (tested with 0.13.0) and must be rechecked when PyLoxone updates.
+The integration has its own Miniserver login, entered in its setup dialog (host, port,
+username, password, verify SSL), with a re-login dialog when the password changes. It does
+not depend on PyLoxone or any other Loxone integration. Each Miniserver is one config entry.
 
 ## Mechanism: custom integration, installed through HACS
 
@@ -54,8 +52,8 @@ custom_components/loxone_block_builder/
 ## Steps
 
 1. **Hello world** (this version): installable through HACS, one sensor.
-2. **Connect** (0.2.0): config flow picks the PyLoxone Miniserver; sensors show rooms,
-   categories and existing Wallbox blocks. Read-only.
+2. **Connect** (0.3.0): setup dialog asks for the Miniserver login and reads
+   `LoxAPP3.json`; sensors show rooms, categories and existing Wallbox blocks. Read-only.
 3. **Wizard shell**: "Add Loxone block" subentry with block type, room, name and entity
    mapping, stored only, nothing written to Loxone.
 4. **Spike**: download the program, add one virtual input, upload, restart, on a test

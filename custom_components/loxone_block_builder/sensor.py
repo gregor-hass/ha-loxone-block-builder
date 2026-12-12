@@ -11,13 +11,15 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_PYLOXONE_ENTRY_ID, DOMAIN, PYLOXONE_DOMAIN
-from .pyloxone import controls_of_type, get_structure, miniserver_serial, named_items
+from . import LoxoneBlockBuilderConfigEntry
+from .const import DOMAIN
+from .coordinator import StructureCoordinator
+from .miniserver import controls_of_type, named_items
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -51,57 +53,46 @@ SENSORS: tuple[StructureSensorDescription, ...] = (
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: LoxoneBlockBuilderConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Add the structure sensors."""
-    structure = get_structure(hass, entry.data[CONF_PYLOXONE_ENTRY_ID]) or {}
-    serial = miniserver_serial(structure)
-    async_add_entities(StructureSensor(entry, d, serial) for d in SENSORS)
+    coordinator = entry.runtime_data
+    async_add_entities(StructureSensor(coordinator, d) for d in SENSORS)
 
 
-class StructureSensor(SensorEntity):
+class StructureSensor(CoordinatorEntity[StructureCoordinator], SensorEntity):
     """Count of rooms, categories or blocks, with the full list as an attribute."""
 
     _attr_has_entity_name = True
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_should_poll = True  # cheap: reads memory PyLoxone already holds
 
     entity_description: StructureSensorDescription
 
     def __init__(
-        self,
-        entry: ConfigEntry,
-        description: StructureSensorDescription,
-        miniserver_serial_nr: str | None,
+        self, coordinator: StructureCoordinator, description: StructureSensorDescription
     ) -> None:
         """Initialize the sensor."""
+        super().__init__(coordinator)
         self.entity_description = description
-        self._pyloxone_entry_id = entry.data[CONF_PYLOXONE_ENTRY_ID]
+        entry = coordinator.config_entry
+        ms_info = coordinator.data.get("msInfo", {})
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            name="Loxone Block Builder",
+            name=f"Loxone Block Builder ({entry.title})",
             manufacturer="Loxone Block Builder",
-            sw_version="0.2.0",
+            serial_number=ms_info.get("serialNr"),
         )
-        if miniserver_serial_nr:
-            self._attr_device_info["via_device"] = (PYLOXONE_DOMAIN, miniserver_serial_nr)
-        self._items: list[dict[str, Any]] = []
 
-    async def async_added_to_hass(self) -> None:
-        """Read the structure once when added."""
-        self._read()
+    @property
+    def _items(self) -> list[dict[str, Any]]:
+        return self.entity_description.items_fn(self.coordinator.data or {})
 
-    async def async_update(self) -> None:
-        """Re-read the structure from PyLoxone."""
-        self._read()
-
-    def _read(self) -> None:
-        structure = get_structure(self.hass, self._pyloxone_entry_id)
-        self._attr_available = structure is not None
-        self._items = self.entity_description.items_fn(structure) if structure else []
-        self._attr_native_value = len(self._items)
+    @property
+    def native_value(self) -> int:
+        """Number of items."""
+        return len(self._items)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

@@ -4,10 +4,9 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.2.0, read-only.** Needs [PyLoxone](https://github.com/JoDehli/PyLoxone) set up
-first; it reuses that connection. It shows three sensors: **Rooms**, **Categories** and
-**Wallbox blocks** (count as state, the full list in the `items` attribute). It never writes
-to or restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
+**Status: 0.3.0, read-only.** Connects to your Miniserver with its own login and shows
+three sensors: **Rooms**, **Categories** and **Wallbox blocks** (count as state, the full
+list in the `items` attribute). It never writes to or restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Install with HACS
 
@@ -17,11 +16,16 @@ to or restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) 
 4. Search HACS for **Loxone Block Builder**, open it, click **Download**.
 5. Restart Home Assistant (**Settings → System → Restart**).
 6. Go to **Settings → Devices & services → Add integration**, search for
-   **Loxone Block Builder**, choose your PyLoxone Miniserver, click **Submit**.
+   **Loxone Block Builder**, enter the Miniserver host, port, username and password,
+   click **Submit**.
 
 You now have a device called **Loxone Block Builder** with the three sensors.
 
 ## Update
+
+Updating from 0.1.0 or 0.2.0: delete the old Loxone Block Builder entry under
+**Settings → Devices & services** and add it again, because those versions had no login.
+
 
 HACS shows a new version when the repo changes. Click **Update**, then restart
 Home Assistant.
