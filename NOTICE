@@ -1,0 +1,7 @@
+Loxone Block Builder for Home Assistant
+
+The Miniserver program archive handling in
+custom_components/loxone_block_builder/program.py (archive layout, LoxCC header,
+LZ4 block decoding and encoding, backup approach) is based on knowledge from the
+smartmacherei Loxone-Integration (https://github.com/smartmacherei/Loxone-Integration),
+Copyright 2026 smartmacherei, licensed under the Apache License, Version 2.0.

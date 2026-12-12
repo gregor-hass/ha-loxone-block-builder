@@ -4,11 +4,10 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.4.0-pre.3, read-only.** Connects to your Miniserver with its own login and shows
-three sensors: **Rooms**, **Categories** and **Wallbox blocks**. Adds an **Add Loxone block**
-dialog that saves a Wallbox block as a draft in Home Assistant (type, name, room, category
-and the entities for its inputs). Drafts are not sent to the Miniserver yet; it never writes
-to or restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
+**Status: 0.5.0-pre.1.** Connects to your Miniserver with its own login. Shows
+**Rooms**, **Categories** and **Wallbox blocks**, lets you draft Wallbox blocks with
+**Add Loxone block**, and has a **Back up program** button. It still never writes to or
+restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Install with HACS
 
@@ -33,6 +32,14 @@ You now have a device called **Loxone Block Builder** with the three sensors.
    **Mr** meter reading in Wh or kWh (fills the energy statistics), **SoC** state of charge.
 3. Check the summary and save. The block appears as its own device with a **Status**
    sensor (`Draft`). Edit it later with the block's **⋮ → Reconfigure**.
+
+## Back up the Miniserver program
+
+**Settings → Devices & services → Loxone Block Builder → device → Back up program.**
+Downloads the current program, checks it (ZIP, LoxCC checksum, XML, program format) and
+saves it in `/config/loxone_block_builder/backups/`: the original `.zip` and a `.Loxone`
+file you can open in Loxone Config and use **Save in Miniserver** to restore. A notification
+shows the result. These files contain your Loxone users and passwords: keep them private.
 
 ## Release channels
 

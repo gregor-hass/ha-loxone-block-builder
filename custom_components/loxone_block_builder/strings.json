@@ -51,6 +51,11 @@
           "draft": "Draft"
         }
       }
+    },
+    "button": {
+      "backup_program": {
+        "name": "Back up program"
+      }
     }
   },
   "config_subentries": {

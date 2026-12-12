@@ -57,7 +57,20 @@ custom_components/loxone_block_builder/
 3. **Wizard shell** (0.4.0): "Add Loxone block" subentry with block type, name, room,
    category and entity mapping, saved as a draft; nothing written to Loxone. Block types
    are data in `blocks.py`.
-4. **Spike**: download the program, add one virtual input, upload, restart, on a test
+4. **Program read** (0.5.0): download the program archive (`/dev/fslist/prog`,
+   `/dev/fsget/prog/…`), check it, back it up; diagnostics extract the hand-built Wallbox
+   as a template. Read-only.
+5. **Spike**: download the program, add one virtual input, upload, restart, on a test
    Miniserver.
-5. **Engine**: Wallbox generation, backup and rollback.
-6. **Sync**, then **Apply later**, then **Room Comfort Controller**.
+6. **Engine**: Wallbox generation, backup and rollback.
+7. **Sync**, then **Apply later**, then **Room Comfort Controller**.
+
+## Writing the program (planned, needs owner approval per change)
+
+Following the method of the smartmacherei Loxone-Integration (Apache 2.0, see NOTICE):
+decode `sps0.LoxCC` from the archive, add the block and its virtual inputs from a template
+taken from a hand-built block, re-stamp the Document (Date, DateS, NumO), check (XML,
+duplicate IDs, references, LoxCC CRC, ZIP), upload over FTP (port 21, local address) as
+`sps_new.zip` with read-back check, then `/jdev/sps/restart` and wait for
+`/jdev/sps/state` = 5. The dialog asks whether to back up first and confirms again before
+the upload and restart.

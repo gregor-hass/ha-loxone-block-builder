@@ -65,6 +65,37 @@ async def fetch_structure(
     return data
 
 
+async def fetch_bytes(
+    session: aiohttp.ClientSession,
+    host: str,
+    port: int,
+    username: str,
+    password: str,
+    path: str,
+    verify_ssl: bool = True,
+    max_size: int = 64 * 1024 * 1024,
+) -> bytes:
+    """GET a path from the Miniserver and return the body. Read-only."""
+    url = base_url(host, port) + path
+    try:
+        async with session.get(
+            url,
+            auth=aiohttp.BasicAuth(username, password),
+            ssl=None if verify_ssl else False,
+            timeout=aiohttp.ClientTimeout(total=120),
+        ) as resp:
+            if resp.status in (401, 403):
+                raise InvalidAuth(f"HTTP {resp.status} for {path}")
+            if resp.status != 200:
+                raise CannotConnect(f"HTTP {resp.status} for {path}")
+            data = await resp.content.read(max_size + 1)
+    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        raise CannotConnect(str(err)) from err
+    if len(data) > max_size:
+        raise CannotConnect(f"Response for {path} is too large")
+    return data
+
+
 def named_items(structure: dict[str, Any], key: str) -> list[dict[str, str]]:
     """Return rooms or categories (key 'rooms' or 'cats') as a sorted name/uuid list."""
     items = structure.get(key) or {}
