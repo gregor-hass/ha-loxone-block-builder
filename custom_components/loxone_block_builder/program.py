@@ -245,9 +245,11 @@ def extract_template(xml: bytes, control_type: str, title: str | None = None) ->
     for c in root.iter("C"):
         if c is block or any(el is block for el in c.iter()):
             continue  # skip the block and the pages/folders that contain it
-        ids = {el.get("U") for el in c.iter() if el.get("U")}
+        # Wired = linked through connectors (child elements). A reference to the
+        # object itself (a room, a category, a page) is not a wire.
+        connector_ids = {el.get("U") for el in c.iter() if el is not c and el.get("U")}
         values = {v for el in c.iter() for v in el.attrib.values()}
-        if values & block_ids or block_values & ids:
+        if values & block_ids or block_values & connector_ids:
             wired.append(c)
     page = parents.get(block)
     return {

@@ -4,10 +4,11 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.5.0-pre.1.** Connects to your Miniserver with its own login. Shows
-**Rooms**, **Categories** and **Wallbox blocks**, lets you draft Wallbox blocks with
-**Add Loxone block**, and has a **Back up program** button. It still never writes to or
-restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
+**Status: 0.5.0-pre.2.** Connects to your Miniserver with its own login. Shows
+**Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
+**Add Loxone block** dialog generates the changed Loxone program as a **download** (a
+`.Loxone` file for Loxone Config and the `sps_new.zip` archive). It never writes to or
+restarts the Miniserver; uploading is prepared in code but switched off. See [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Install with HACS
 
@@ -30,8 +31,17 @@ You now have a device called **Loxone Block Builder** with the three sensors.
 2. The Home Assistant entity for each input. For a Wallbox: **Vc** vehicle connected
    (required), **Cac** charging active, **Cp** charging power in W or kW (required),
    **Mr** meter reading in Wh or kWh (fills the energy statistics), **SoC** state of charge.
-3. Check the summary and save. The block appears as its own device with a **Status**
-   sensor (`Draft`). Edit it later with the block's **⋮ → Reconfigure**.
+3. Check the summary.
+4. Choose whether to back up the current program first (recommended).
+5. The changed program is generated from your hand-built block of the same type (it is
+   copied: new IDs, new name, room and category) and checked: ZIP, LoxCC checksum, XML,
+   no duplicate IDs, every new reference resolves, and the file reads back identically.
+   You get download links (valid 30 minutes). Nothing is sent to the Miniserver.
+6. **Finish** saves the draft as its own device with a **Status** sensor (`Draft`).
+   Edit it later with the block's **⋮ → Reconfigure**.
+
+A block type can only be generated if the program already has one block of that type
+built by hand in Loxone Config; it is used as the template.
 
 ## Back up the Miniserver program
 

@@ -65,7 +65,21 @@ custom_components/loxone_block_builder/
 6. **Engine**: Wallbox generation, backup and rollback.
 7. **Sync**, then **Apply later**, then **Room Comfort Controller**.
 
-## Writing the program (planned, needs owner approval per change)
+## Generating the program (0.5.0-pre.2, download only)
+
+`generator.py` copies the hand-built block of the same type plus the objects wired to it
+through connectors (its virtual inputs), gives every copied UUID a new one (references
+between the copies follow), swaps the template's room and category IDs for the draft's,
+inserts the copies right after the originals (the rest of the XML stays byte for byte),
+re-stamps the Document (Date, DateS, NumO) and LoxAPP3.json `lastModified`, then checks:
+well-formed XML, no duplicate IDs, every new reference resolves, archive checks, LoxCC
+round trip. The dialog offers the result as a download.
+
+Not known yet, to verify with Loxone Config on the downloaded file: whether copied
+virtual inputs need new names/addresses for the Loxone app, whether objects need new
+page positions, and whether the Miniserver rebuilds LoxAPP3.json itself.
+
+## Writing the program (prepared in deploy.py, disabled)
 
 Following the method of the smartmacherei Loxone-Integration (Apache 2.0, see NOTICE):
 decode `sps0.LoxCC` from the archive, add the block and its virtual inputs from a template

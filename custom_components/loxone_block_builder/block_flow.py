@@ -26,13 +26,19 @@ from homeassistant.helpers.selector import (
 )
 
 from .blocks import BLOCK_TYPES, KINDS, BlockDefinition
-from .miniserver import named_items
+from .downloads import async_add_download
+from .generator import generate
+from .miniserver import CannotConnect, InvalidAuth, named_items
+from .program import ProgramError
+from .program_access import async_check_program, backup_folder
+from .program import backup as save_backup
 
 CONF_BLOCK_TYPE = "block_type"
 CONF_NAME = "name"
 CONF_ROOM = "room"
 CONF_CATEGORY = "category"
 CONF_INPUTS = "inputs"
+CONF_BACKUP_FIRST = "backup_first"
 STATUS_DRAFT = "draft"
 
 
@@ -42,6 +48,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
     def __init__(self) -> None:
         """Initialize."""
         self._data: dict[str, Any] = {}
+        self._report: str = ""
 
     # ---- helpers -------------------------------------------------------
 
@@ -203,9 +210,29 @@ class BlockSubentryFlow(ConfigSubentryFlow):
     # ---- step 3: confirm ----------------------------------------------
 
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Show what will be saved. Saving writes nothing to the Miniserver."""
+        """Show the draft. Next: generate the changed program as a download."""
         if user_input is not None:
             self._data["status"] = STATUS_DRAFT
+            return await self.async_step_backup()
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=vol.Schema({}),
+            description_placeholders={"summary": summary(self.hass, self._data)},
+        )
+
+    async def async_step_backup(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Ask whether to back up the program before generating the change."""
+        if user_input is not None:
+            self._report = await self._generate(user_input[CONF_BACKUP_FIRST])
+            return await self.async_step_result()
+        return self.async_show_form(
+            step_id="backup",
+            data_schema=vol.Schema({vol.Required(CONF_BACKUP_FIRST, default=True): bool}),
+        )
+
+    async def async_step_result(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Show checks and download links; finishing saves the draft."""
+        if user_input is not None:
             if self.source == "reconfigure":
                 return self.async_update_and_abort(
                     self._get_entry(),
@@ -214,12 +241,78 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                     data=self._data,
                 )
             return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
-
         return self.async_show_form(
-            step_id="confirm",
+            step_id="result",
             data_schema=vol.Schema({}),
-            description_placeholders={"summary": summary(self.hass, self._data)},
+            description_placeholders={"report": self._report},
         )
+
+    async def _generate(self, backup_first: bool) -> str:
+        """Download, optionally back up, generate and check. Returns markdown."""
+        entry = self._get_entry()
+        definition = self._definition()
+        lines: list[str] = []
+        try:
+            name, raw, check, xml = await async_check_program(self.hass, dict(entry.data))
+        except (CannotConnect, InvalidAuth, ProgramError) as err:
+            return f"❌ Could not read the program from the Miniserver: {err}"
+        if backup_first:
+            if xml is None or not check.ok:
+                return "❌ The current program failed a check, so no backup and no change:\n" + "\n".join(
+                    f"- {p}" for p in check.problems
+                )
+            files = await self.hass.async_add_executor_job(
+                save_backup, backup_folder(self.hass), name, raw, xml
+            )
+            lines.append(f"✅ Backup saved: `{files['project']}`")
+        else:
+            lines.append("⚠️ No backup made.")
+
+        structure = self._structure() or {}
+        template = next(
+            (
+                (uuid, c)
+                for uuid, c in (structure.get("controls") or {}).items()
+                if c.get("type") == definition.control_type
+            ),
+            (None, {}),
+        )
+        room = self._data.get(CONF_ROOM) or {}
+        cat = self._data.get(CONF_CATEGORY) or {}
+        result = await self.hass.async_add_executor_job(
+            lambda: generate(
+                raw,
+                control_type=definition.control_type,
+                template_uuid=template[0],
+                template_room=template[1].get("room"),
+                template_cat=template[1].get("cat"),
+                name=self._data[CONF_NAME],
+                room_uuid=room.get("uuid"),
+                cat_uuid=cat.get("uuid"),
+            )
+        )
+        if result.added:
+            lines.append("**Added:** " + ", ".join(result.added))
+        lines.append("**Checks:** " + " ".join(
+            f"{'✅' if ok else '❌'} {label}" for label, ok in result.checks.items()
+        ))
+        lines += [f"⚠️ {w}" for w in result.warnings]
+        if not result.ok:
+            lines += [f"❌ {p}" for p in result.problems]
+            lines.append("\nNo program was generated. The draft is still saved when you finish.")
+            return "\n\n".join(lines)
+        safe = "".join(ch if ch.isalnum() else "_" for ch in self._data[CONF_NAME])
+        project_url = async_add_download(self.hass, f"{safe}.Loxone", result.project)
+        archive_url = async_add_download(self.hass, f"{safe}_sps_new.zip", result.archive)
+        lines.append(
+            f"**Download:** [{safe}.Loxone]({project_url}) (open in Loxone Config) · "
+            f"[{safe}_sps_new.zip]({archive_url}) (archive). Links work for 30 minutes."
+        )
+        lines.append(
+            "Nothing was sent to the Miniserver. The files contain your Loxone users and "
+            "passwords: keep them private."
+        )
+        return "\n\n".join(lines)
 
 
 def _value_of(item: dict[str, Any] | None) -> str | None:

@@ -11,6 +11,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .coordinator import StructureCoordinator
+from .downloads import async_register as async_register_downloads
 
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR]
 
@@ -24,6 +25,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: LoxoneBlockBuilderConfigEntry) -> bool:
     """Set up Loxone Block Builder from a config entry."""
+    async_register_downloads(hass)
     coordinator = StructureCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator

@@ -7,7 +7,22 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from unittest.mock import patch
+
 from custom_components.loxone_block_builder.const import DOMAIN
+from custom_components.loxone_block_builder.program import check_archive
+
+from .test_program import _archive
+
+
+def _fake_program():
+    raw = _archive()
+    result, xml = check_archive("sps_1.zip", raw)
+
+    async def fake(hass, data):
+        return "sps_1.zip", raw, result, xml
+
+    return patch("custom_components.loxone_block_builder.block_flow.async_check_program", fake)
 
 from .conftest import LOGIN
 
@@ -77,6 +92,16 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert "W → kW" in summary and "Wh → kWh" in summary and "Cac (Charging active): not used" in summary
 
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["step_id"] == "backup"
+    with _fake_program():
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"backup_first": False}
+        )
+    assert result["step_id"] == "result"
+    report = result["description_placeholders"]["report"]
+    assert "Wallbox2: Wallbox HA" in report and "/api/loxone_block_builder/download/" in report
+    assert "Nothing was sent to the Miniserver" in report
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
@@ -118,6 +143,12 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     )
     assert "(new room)" in result["description_placeholders"]["summary"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    with _fake_program():
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"backup_first": True}
+        )
+    assert "Backup saved" in result["description_placeholders"]["report"]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
 
@@ -130,3 +161,29 @@ async def test_never_writes(hass: HomeAssistant, mock_fetch) -> None:
     """The only Miniserver call is the structure read."""
     await _setup(hass)
     assert mock_fetch.call_count == 1
+
+
+async def test_download_link(hass: HomeAssistant, hass_client, mock_fetch) -> None:
+    """A generated file can be downloaded once registered, and only while valid."""
+    from custom_components.loxone_block_builder.downloads import async_add_download
+
+    await _setup(hass)
+    url = async_add_download(hass, "x.Loxone", b"data")
+    client = await hass_client()
+    resp = await client.get(url)
+    assert resp.status == 200 and await resp.read() == b"data"
+    assert 'filename="x.Loxone"' in resp.headers["Content-Disposition"]
+    resp = await client.get(f"/api/{DOMAIN}/download/nope")
+    assert resp.status == 404
+
+
+def test_upload_is_disabled() -> None:
+    import pytest
+
+    from custom_components.loxone_block_builder import deploy
+
+    assert deploy.UPLOAD_ENABLED is False
+    with pytest.raises(deploy.UploadDisabled):
+        deploy.upload_program("h", "u", "p", b"x")
+    with pytest.raises(deploy.UploadDisabled):
+        deploy.wait_until_running(lambda: 5)

@@ -101,8 +101,22 @@
           }
         },
         "confirm": {
-          "title": "Save draft",
-          "description": "{summary}\n\nSaving stores this block in Home Assistant only. Nothing is written to or restarted on the Miniserver."
+          "title": "Check the draft",
+          "description": "{summary}\n\nNext, the changed Loxone program is generated for you to download. Nothing is sent to or restarted on the Miniserver."
+        },
+        "backup": {
+          "title": "Back up first?",
+          "description": "Before generating the change, the current program is read from the Miniserver. It can also be saved as a backup in /config/loxone_block_builder/backups/ (the original archive and a .Loxone file you can open in Loxone Config).",
+          "data": {
+            "backup_first": "Back up the current program first"
+          },
+          "data_description": {
+            "backup_first": "Recommended. Reading the program does not change the Miniserver."
+          }
+        },
+        "result": {
+          "title": "Changed program",
+          "description": "{report}"
         }
       },
       "error": {
