@@ -1,5 +1,20 @@
 # Architecture plan
 
+## Safety rule
+
+Nothing is written to, uploaded to, or restarted on the Miniserver without the owner's
+explicit approval of that specific change. There is one Miniserver (a Go Gen 2 in a lived-in
+house) and no test unit, so every write is a production change. The apply step will always
+show the dry-run diff and wait for a confirm.
+
+## Connection: reuse PyLoxone
+
+The integration does not log in to the Miniserver itself. It reuses the connection of the
+[PyLoxone](https://github.com/JoDehli/PyLoxone) integration: the setup dialog picks a
+PyLoxone entry, and the structure file is read from PyLoxone's coordinator in memory
+(`hass.data["loxone"][entry_id].miniserver.lox_config.json`). This depends on PyLoxone
+internals (tested with 0.13.0) and must be rechecked when PyLoxone updates.
+
 ## Mechanism: custom integration, installed through HACS
 
 The tool is one Home Assistant custom integration, `loxone_block_builder`, in
@@ -39,8 +54,8 @@ custom_components/loxone_block_builder/
 ## Steps
 
 1. **Hello world** (this version): installable through HACS, one sensor.
-2. **Connect**: config flow asks for the Miniserver, reads `LoxAPP3.json`, shows rooms
-   and categories as a sensor.
+2. **Connect** (0.2.0): config flow picks the PyLoxone Miniserver; sensors show rooms,
+   categories and existing Wallbox blocks. Read-only.
 3. **Wizard shell**: "Add Loxone block" subentry with block type, room, name and entity
    mapping, stored only, nothing written to Loxone.
 4. **Spike**: download the program, add one virtual input, upload, restart, on a test

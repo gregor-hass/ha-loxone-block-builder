@@ -3,18 +3,22 @@
     "step": {
       "user": {
         "title": "Loxone Block Builder",
-        "description": "Hello world version. Click Submit to add the integration."
+        "description": "Choose the PyLoxone Miniserver to use. Loxone Block Builder reuses its connection and only reads from it.",
+        "data": {
+          "pyloxone_entry_id": "Miniserver (PyLoxone)"
+        }
       }
     },
     "abort": {
-      "already_configured": "Loxone Block Builder is already set up."
+      "already_configured": "This Miniserver is already set up.",
+      "no_pyloxone": "No running PyLoxone integration found. Set up PyLoxone first."
     }
   },
   "entity": {
     "sensor": {
-      "hello": {
-        "name": "Hello"
-      }
+      "rooms": { "name": "Rooms" },
+      "categories": { "name": "Categories" },
+      "wallboxes": { "name": "Wallbox blocks" }
     }
   }
 }
