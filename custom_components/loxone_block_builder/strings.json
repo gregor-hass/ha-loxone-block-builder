@@ -12,7 +12,7 @@
           "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
-          "host": "For example 192.168.1.10 or https://<your-cloud-dns-address>. Use port 443 for HTTPS."
+          "host": "For example 192.168.1.10 or your Loxone Cloud DNS address with https://. Use port 443 for HTTPS."
         }
       },
       "reauth_confirm": {
