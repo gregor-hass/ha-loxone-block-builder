@@ -8,7 +8,12 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+)
 from homeassistant.const import (
     CONF_HOST,
     CONF_PASSWORD,
@@ -16,6 +21,7 @@ from homeassistant.const import (
     CONF_USERNAME,
     CONF_VERIFY_SSL,
 )
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -26,6 +32,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from .block_flow import BlockSubentryFlow
 from .const import DEFAULT_PORT, DOMAIN
 from .miniserver import CannotConnect, InvalidAuth, fetch_structure
 
@@ -50,6 +57,14 @@ class LoxoneBlockBuilderConfigFlow(ConfigFlow, domain=DOMAIN):
     """Ask for the Miniserver and check the login by reading its structure file."""
 
     VERSION = 3
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Blocks are subentries of the Miniserver entry ("Add Loxone block")."""
+        return {"block": BlockSubentryFlow}
 
     async def _validate(self, data: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
         """Try to read the structure file. Return (structure, errors)."""

@@ -4,9 +4,11 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.3.2-pre.1, read-only.** Connects to your Miniserver with its own login and shows
-three sensors: **Rooms**, **Categories** and **Wallbox blocks** (count as state, the full
-list in the `items` attribute; for Wallbox blocks each item also carries its full structure-file entry under `structure`). It never writes to or restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
+**Status: 0.4.0-pre.1, read-only.** Connects to your Miniserver with its own login and shows
+three sensors: **Rooms**, **Categories** and **Wallbox blocks**. Adds an **Add Loxone block**
+dialog that saves a Wallbox block as a draft in Home Assistant (type, name, room, category
+and the entities for its inputs). Drafts are not sent to the Miniserver yet; it never writes
+to or restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Install with HACS
 
@@ -20,6 +22,17 @@ list in the `items` attribute; for Wallbox blocks each item also carries its ful
    click **Submit**.
 
 You now have a device called **Loxone Block Builder** with the three sensors.
+
+## Add a Loxone block
+
+**Settings → Devices & services → Loxone Block Builder → Add Loxone block.**
+
+1. Block type, name, room and category (pick one, or type a new name).
+2. The Home Assistant entity for each input. For a Wallbox: **Vc** vehicle connected
+   (required), **Cac** charging active, **Cp** charging power in W or kW (required),
+   **Mr** meter reading in Wh or kWh (fills the energy statistics), **SoC** state of charge.
+3. Check the summary and save. The block appears as its own device with a **Status**
+   sensor (`Draft`). Edit it later with the block's **⋮ → Reconfigure**.
 
 ## Release channels
 

@@ -36,9 +36,78 @@
   },
   "entity": {
     "sensor": {
-      "rooms": { "name": "Rooms" },
-      "categories": { "name": "Categories" },
-      "wallboxes": { "name": "Wallbox blocks" }
+      "rooms": {
+        "name": "Rooms"
+      },
+      "categories": {
+        "name": "Categories"
+      },
+      "wallboxes": {
+        "name": "Wallbox blocks"
+      },
+      "block_status": {
+        "name": "Status",
+        "state": {
+          "draft": "Draft"
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "block": {
+      "initiate_flow": {
+        "user": "Add Loxone block",
+        "reconfigure": "Edit block"
+      },
+      "entry_type": "Loxone block",
+      "step": {
+        "block": {
+          "title": "Add Loxone block",
+          "description": "Choose the block type and where it goes. Nothing is written to the Miniserver: the block is saved as a draft.",
+          "data": {
+            "block_type": "Block type",
+            "name": "Name",
+            "room": "Room",
+            "category": "Category"
+          },
+          "data_description": {
+            "room": "Pick a room, or type a name to create a new room later.",
+            "category": "Optional. Pick a category, or type a new name."
+          }
+        },
+        "inputs": {
+          "title": "{block} inputs",
+          "description": "Pick the Home Assistant entity for each input. Units are converted to what Loxone expects (for example W to kW, Wh to kWh).",
+          "data": {
+            "vc": "Vc: Vehicle connected",
+            "cac": "Cac: Charging active (optional)",
+            "cp": "Cp: Charging power",
+            "mr": "Mr: Meter reading (optional, fills the energy statistics)",
+            "soc": "SoC: Vehicle state of charge (optional)"
+          },
+          "data_description": {
+            "vc": "On/off entity, for example the charger's car connected sensor.",
+            "cac": "If left empty, Loxone derives it from Vc and Cp.",
+            "cp": "Power sensor in W or kW.",
+            "mr": "Total energy sensor in Wh or kWh.",
+            "soc": "Battery sensor in %."
+          }
+        },
+        "confirm": {
+          "title": "Save draft",
+          "description": "{summary}\n\nSaving stores this block in Home Assistant only. Nothing is written to or restarted on the Miniserver."
+        }
+      },
+      "error": {
+        "name_empty": "Enter a name.",
+        "name_exists": "A block with this name already exists.",
+        "entity_not_found": "This entity does not exist.",
+        "wrong_unit": "This entity has a unit the block cannot use."
+      },
+      "abort": {
+        "not_loaded": "The Miniserver is not connected. Fix the connection first.",
+        "reconfigure_successful": "Block updated."
+      }
     }
   }
 }

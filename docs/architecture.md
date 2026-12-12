@@ -54,8 +54,9 @@ custom_components/loxone_block_builder/
 1. **Hello world** (this version): installable through HACS, one sensor.
 2. **Connect** (0.3.0): setup dialog asks for the Miniserver login and reads
    `LoxAPP3.json`; sensors show rooms, categories and existing Wallbox blocks. Read-only.
-3. **Wizard shell**: "Add Loxone block" subentry with block type, room, name and entity
-   mapping, stored only, nothing written to Loxone.
+3. **Wizard shell** (0.4.0): "Add Loxone block" subentry with block type, name, room,
+   category and entity mapping, saved as a draft; nothing written to Loxone. Block types
+   are data in `blocks.py`.
 4. **Spike**: download the program, add one virtual input, upload, restart, on a test
    Miniserver.
 5. **Engine**: Wallbox generation, backup and rollback.
