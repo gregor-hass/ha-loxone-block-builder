@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Loxone Block Builder",
+        "description": "Hello world version. Click Submit to add the integration."
+      }
+    },
+    "abort": {
+      "already_configured": "Loxone Block Builder is already set up."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "hello": {
+        "name": "Hello"
+      }
+    }
+  }
+}

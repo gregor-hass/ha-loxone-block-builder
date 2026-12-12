@@ -1,0 +1,13 @@
+{
+  "domain": "loxone_block_builder",
+  "name": "Loxone Block Builder",
+  "codeowners": ["@gregor-hass"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/gregor-hass/ha-loxone-block-builder",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/gregor-hass/ha-loxone-block-builder/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

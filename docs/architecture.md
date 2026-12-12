@@ -1,0 +1,49 @@
+# Architecture plan
+
+## Mechanism: custom integration, installed through HACS
+
+The tool is one Home Assistant custom integration, `loxone_block_builder`, in
+`custom_components/`. HACS installs and updates it.
+
+Why this and not an add-on:
+
+| Need from the PRD | How the integration covers it |
+| --- | --- |
+| Works on every HA install type | Integrations run on HA OS, Supervised, Container and Core. Add-ons need HA OS or Supervised. |
+| Connect to a Miniserver (host, user, password) | The config flow: one config entry per Miniserver. |
+| Wizard: block type, room, name, page, entity mapping | Config subentries: each block is a subentry of the Miniserver entry, added with **Add Loxone block** and its own multi-step dialog with entity pickers. Edit mapping = reconfigure the subentry. |
+| Apply now / Apply later | A step in the subentry dialog. Pending blocks are stored in the subentry; a button entity and an action (service) apply them in one upload and one restart. |
+| Live sync HA to Loxone | A state listener per mapped entity pushes values to the block's virtual inputs over the Miniserver websocket. |
+| Backup, dry run, rollback | Actions (services) on the Miniserver entry. |
+| Survive restarts | Config entries, subentries and `homeassistant.helpers.storage`. |
+
+An add-on (or a custom panel) is only needed if the spike shows the program file
+cannot be generated or uploaded from plain Python. That is the main thing the spike
+must settle.
+
+## Code layout (target)
+
+```
+custom_components/loxone_block_builder/
+  __init__.py        set up a Miniserver entry
+  config_flow.py     Miniserver setup + "Add Loxone block" subentry wizard
+  engine/            plain Python, no HA imports, so it can be tested alone
+    project.py       download, parse, write the Loxone program
+    generator.py     insert virtual inputs and the block from a definition
+    deploy.py        backup, upload, restart, rollback
+  blocks/            block definitions as data (wallbox.yaml, room_comfort.yaml)
+  sync.py            push HA entity states to the virtual inputs
+  sensor.py, button.py
+```
+
+## Steps
+
+1. **Hello world** (this version): installable through HACS, one sensor.
+2. **Connect**: config flow asks for the Miniserver, reads `LoxAPP3.json`, shows rooms
+   and categories as a sensor.
+3. **Wizard shell**: "Add Loxone block" subentry with block type, room, name and entity
+   mapping, stored only, nothing written to Loxone.
+4. **Spike**: download the program, add one virtual input, upload, restart, on a test
+   Miniserver.
+5. **Engine**: Wallbox generation, backup and rollback.
+6. **Sync**, then **Apply later**, then **Room Comfort Controller**.
