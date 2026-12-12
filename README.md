@@ -4,7 +4,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.3.2-alpha.1, read-only.** Connects to your Miniserver with its own login and shows
+**Status: 0.3.2-pre.1, read-only.** Connects to your Miniserver with its own login and shows
 three sensors: **Rooms**, **Categories** and **Wallbox blocks** (count as state, the full
 list in the `items` attribute; for Wallbox blocks each item also carries its full structure-file entry under `structure`). It never writes to or restarts the Miniserver. See [docs/architecture.md](docs/architecture.md) for the plan.
 
@@ -23,10 +23,10 @@ You now have a device called **Loxone Block Builder** with the three sensors.
 
 ## Release channels
 
-The project is in **alpha**. Versions look like `0.4.0-alpha.1` (alpha), `0.4.0-beta.1`
-(beta) or `0.4.0` (stable). Alpha and beta are GitHub pre-releases, which HACS only offers
-when pre-releases are switched on: **Settings → Devices & services → HACS → Loxone Block
-Builder** (service) **→** switch **Pre-release** on.
+There are two channels. **Pre-release** versions look like `0.4.0-pre.1`; **release**
+versions look like `0.4.0`. The project is currently in pre-release. HACS only offers
+pre-releases when they are switched on: **Settings → Devices & services → HACS → Loxone
+Block Builder** (service) **→** switch **Pre-release** on.
 
 ## Update
 

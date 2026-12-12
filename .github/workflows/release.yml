@@ -2,8 +2,8 @@ name: Release
 
 # Creates a GitHub release vX.Y.Z when manifest.json's version has no release yet.
 # HACS shows the release tag as the version instead of a commit hash.
-# Channels: X.Y.Z-alpha.N and X.Y.Z-beta.N become pre-releases (HACS shows them only
-# with pre-releases switched on); X.Y.Z becomes a normal (stable) release.
+# Channels: X.Y.Z-pre.N becomes a pre-release (HACS shows it only with pre-releases
+# switched on); X.Y.Z becomes a normal release.
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
             echo "Release $tag already exists"
           else
             case "$version" in
-              *-alpha*|*-beta*|*-rc*) channel="--prerelease" ;;
+              *-*) channel="--prerelease" ;;
               *) channel="--latest" ;;
             esac
             gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes $channel
