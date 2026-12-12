@@ -1,10 +1,12 @@
+<img src="custom_components/loxone_block_builder/brand/icon.png" alt="" width="96" align="right">
+
 # Loxone Block Builder for Home Assistant
 
 Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Assistant
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.5.0-pre.2.** Connects to your Miniserver with its own login. Shows
+**Status: 0.5.0-pre.3.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). It never writes to or
