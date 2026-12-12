@@ -57,13 +57,14 @@ class BlockSubentryFlow(ConfigSubentryFlow):
 
     @staticmethod
     def _pick(items: list[dict[str, str]], value: str | None) -> dict[str, Any] | None:
-        """Turn a select value into {uuid, name}. Unknown text is a new name."""
-        if not value:
+        """Turn a select value (a name) into {uuid, name}. Unknown text is a new name."""
+        if not value or not value.strip():
             return None
+        value = value.strip()
         for item in items:
-            if value == item["uuid"]:
+            if value in (item["name"], item["uuid"]):
                 return {"uuid": item["uuid"], "name": item["name"]}
-        return {"uuid": None, "name": value.strip()}
+        return {"uuid": None, "name": value}
 
     def _name_taken(self, name: str) -> bool:
         own_id = (
@@ -116,7 +117,10 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                 return await self.async_step_inputs()
 
         def options(items: list[dict[str, str]]) -> list[SelectOptionDict]:
-            return [SelectOptionDict(value=i["uuid"], label=i["name"]) for i in items]
+            # The value is the name: a list that accepts typed values shows the
+            # value, not the label, so a UUID value would show as a UUID.
+            names = dict.fromkeys(i["name"] for i in items if i["name"])
+            return [SelectOptionDict(value=n, label=n) for n in names]
 
         def select(items: list[dict[str, str]]) -> SelectSelector:
             return SelectSelector(
@@ -221,7 +225,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
 def _value_of(item: dict[str, Any] | None) -> str | None:
     if not item:
         return None
-    return item.get("uuid") or item.get("name")
+    return item.get("name")
 
 
 def summary(hass, data: dict[str, Any]) -> str:

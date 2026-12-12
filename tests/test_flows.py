@@ -58,7 +58,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "block"
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {"block_type": "wallbox", "name": "Wallbox HA", "room": "room-carport", "category": "cat-energy"},
+        {"block_type": "wallbox", "name": "Wallbox HA", "room": "Carport", "category": "Energy"},
     )
     assert result["step_id"] == "inputs"
 
@@ -95,7 +95,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
         (entry.entry_id, "block"), context={"source": SOURCE_USER}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"block_type": "wallbox", "name": "wallbox ha", "room": "room-garage"}
+        result["flow_id"], {"block_type": "wallbox", "name": "wallbox ha", "room": "Garage"}
     )
     assert result["errors"] == {"name": "name_exists"}
 
@@ -105,6 +105,11 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
         context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry.subentry_id},
     )
     assert result["step_id"] == "block"
+    shown = {k.schema: k.description for k in result["data_schema"].schema}
+    assert shown["room"]["suggested_value"] == "Carport"
+    assert shown["category"]["suggested_value"] == "Energy"
+    room_options = result["data_schema"].schema["room"].config["options"]
+    assert {"value": "Carport", "label": "Carport"} in room_options
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"block_type": "wallbox", "name": "Wallbox HA", "room": "Driveway"}
     )
