@@ -76,10 +76,25 @@ def named_items(structure: dict[str, Any], key: str) -> list[dict[str, str]]:
 
 
 def controls_of_type(structure: dict[str, Any], control_type: str) -> list[dict[str, Any]]:
-    """Return the controls (blocks) of one type, for example 'Wallbox2'."""
+    """Return the controls (blocks) of one type, for example 'Wallbox2'.
+
+    Each item has name, uuid, room and category (uuid and name) and, under
+    'structure', the block's complete entry from the structure file (states,
+    details, sub-controls). That entry holds UUIDs and settings only, no login.
+    """
     controls = structure.get("controls") or {}
+    rooms = structure.get("rooms") or {}
+    cats = structure.get("cats") or {}
     return [
-        {"name": c.get("name", ""), "uuid": uuid, "room": c.get("room"), "cat": c.get("cat")}
+        {
+            "name": c.get("name", ""),
+            "uuid": uuid,
+            "room": c.get("room"),
+            "room_name": (rooms.get(c.get("room")) or {}).get("name"),
+            "cat": c.get("cat"),
+            "cat_name": (cats.get(c.get("cat")) or {}).get("name"),
+            "structure": c,
+        }
         for uuid, c in controls.items()
         if c.get("type") == control_type
     ]
