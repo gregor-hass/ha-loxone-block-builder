@@ -11,5 +11,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/gregor-hass/ha-loxone-block-builder/issues",
   "requirements": [],
-  "version": "0.3.1"
+  "version": "0.3.2-alpha.1"
 }
