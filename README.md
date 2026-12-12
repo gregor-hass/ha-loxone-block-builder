@@ -21,6 +21,13 @@ list in the `items` attribute; for Wallbox blocks each item also carries its ful
 
 You now have a device called **Loxone Block Builder** with the three sensors.
 
+## Release channels
+
+The project is in **alpha**. Versions look like `0.4.0-alpha.1` (alpha), `0.4.0-beta.1`
+(beta) or `0.4.0` (stable). Alpha and beta are GitHub pre-releases, which HACS only offers
+when pre-releases are switched on: **Settings → Devices & services → HACS → Loxone Block
+Builder** (service) **→** switch **Pre-release** on.
+
 ## Update
 
 Updating from 0.1.0 or 0.2.0: delete the old Loxone Block Builder entry under
