@@ -90,3 +90,56 @@ def test_copy_is_wired_has_own_ids_and_sits_below() -> None:
     # Room and category lists are untouched: still one of each.
     assert sum(1 for c in root.iter("C") if c.get("Type") == "PlaceCaption") == 1
     assert sum(1 for c in root.iter("C") if c.get("Type") == "CategoryCaption") == 1
+
+
+# Vc as Loxone Config 17 writes a virtual input: the input lives in the Periphery
+# tree (VirtualInCaption); on the page an InputRef points to it (Ref) and reads its
+# outputs; the Wallbox reads the InputRef's output.
+VI_XML = XML.replace(
+    f'<C Type="Page" V="179" U="{u(4)}" Title="Carport">'.encode(),
+    f'''<C Type="VirtualInCaption" V="179" U="{u(5)}" Title="Virtuelle Eingänge">
+   <C Type="VirtualIn" V="179" U="{u(0x70)}" Title="Wallbox_Vc">
+    <Co K="AQ" U="{u(0x71)}"/>
+    <Co K="Q" U="{u(0x72)}"/>
+   </C>
+  </C>
+  <C Type="Page" V="179" U="{u(4)}" Title="Carport">
+   <C Type="InputRef" V="179" U="{u(0x80)}" Title="Wallbox_Vc" Px="6432" Py="4224" Px2="8544" Py2="4416" Ref="{u(0x70)}" LinkRefType="71">
+    <Co K="AI" Nc="1" U="{u(0x81)}"><In Input="{u(0x71)}"/></Co>
+    <Co K="I" Nc="1" U="{u(0x82)}"><In Input="{u(0x72)}"/></Co>
+    <Co K="AQ" U="{u(0x83)}"/>
+    <Co K="Q" U="{u(0x84)}"/>
+   </C>'''.encode(),
+).replace(f'<In Input="{u(0x52)}"/>'.encode(), f'<In Input="{u(0x84)}"/>'.encode())
+
+
+def test_virtual_input_gets_its_own_copy() -> None:
+    result = generate(
+        _archive(VI_XML), control_type="Wallbox", template_uuid=u(0x40),
+        template_room=ROOM_CARPORT, template_cat=CAT_ENERGY, name="Wallbox HA",
+        room_uuid=ROOM_GARAGE, cat_uuid=CAT_ENERGY,
+    )
+    assert result.ok, result.problems
+    assert "InputRef: Wallbox HA_Vc" in result.added and "VirtualIn: Wallbox HA_Vc" in result.added
+    _, xml = check_archive("sps_new.zip", result.archive)
+    root = ET.fromstring(xml)
+    assert max(identities(root).values()) == 1
+    by_type_title = {(c.get("Type"), c.get("Title")): c for c in root.iter("C")}
+    vi = by_type_title[("VirtualIn", "Wallbox HA_Vc")]
+    ref = by_type_title[("InputRef", "Wallbox HA_Vc")]
+    block = by_type_title[("Wallbox", "Wallbox HA")]
+    # The copied VI sits in the virtual inputs list, next to the original.
+    caption = next(c for c in root.iter("C") if c.get("Type") == "VirtualInCaption")
+    assert vi in list(caption)
+    # Chain: new VI -> new InputRef -> new Wallbox.
+    assert ref.get("Ref") == vi.get("U")
+    assert ref.find("Co[@K='I']/In").get("Input") == vi.find("Co[@K='Q']").get("U")
+    assert block.find("Co[@K='connected']/In").get("Input") == ref.find("Co[@K='Q']").get("U")
+
+
+def test_diagnostics_template_shows_the_virtual_input() -> None:
+    from custom_components.loxone_block_builder.program import extract_template
+
+    template = extract_template(VI_XML, "Wallbox")
+    (ref,) = template["referenced_objects"]
+    assert 'Type="VirtualIn"' in ref["object"] and ref["parent_type"] == "VirtualInCaption"

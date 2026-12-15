@@ -26,6 +26,7 @@ from .program import (
     decode_loxcc,
     encode_loxcc,
     is_loxcc,
+    referenced_objects,
     wired_objects,
 )
 
@@ -152,7 +153,10 @@ def add_block(
     if any(c.get("Title") == name for c in root.iter("C")):
         raise ProgramError(f"An object named {name!r} already exists in the program")
     template_title = template.get("Title") or ""
-    originals = [template, *_wired(root, template)]
+    wired = _wired(root, template)
+    # An input reference on the page points to a virtual input in the Periphery tree;
+    # the copy gets its own virtual input, so the two blocks do not share a value.
+    originals = [template, *wired, *referenced_objects(root, wired)]
 
     # One new UUID per UUID owned by a copied object; the same mapping is applied to
     # every reference inside the copies, so the copies are wired to each other.

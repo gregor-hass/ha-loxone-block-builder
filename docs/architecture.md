@@ -108,6 +108,15 @@ Since 0.5.0-pre.8 only connector links count as wires (pre.7 also copied the roo
 category lists), status IDs get new IDs like everything else, and the copies are placed
 below the originals (`Py`/`Py2`). `tests/test_generator_real_shape.py` covers this layout.
 
+Virtual inputs (direction chosen by the owner: values only, no app controls): Loxone
+Config 17 keeps a virtual input in the Periphery tree (`VirtualInCaption`); on the page an
+`InputRef` (`Ref` = the input's U, `LinkRefType="71"`) reads its `AQ`/`Q` through `AI`/`I`,
+and the block input reads the InputRef's output. Since 0.5.0-pre.9 the copy also gets its
+own virtual input (objects an InputRef points to are copied), and diagnostics show the
+virtual input under `referenced_objects`. Next: create a new virtual input + InputRef for
+every block input, modelled on the user's hand-made one, instead of copying the
+template's PushButton/PushDimmer objects.
+
 Not known yet, to verify with Loxone Config on the downloaded file: whether copied
 virtual inputs need new names/addresses for the Loxone app, whether objects need new
 page positions, and whether the Miniserver rebuilds LoxAPP3.json itself.

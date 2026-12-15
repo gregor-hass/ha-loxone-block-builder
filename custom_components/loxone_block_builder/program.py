@@ -289,6 +289,17 @@ def wired_objects(root: ET.Element, block: ET.Element) -> list[ET.Element]:
     return wired
 
 
+def referenced_objects(root: ET.Element, objects: list[ET.Element]) -> list[ET.Element]:
+    """Objects that input references among `objects` point to (their Ref attribute)."""
+    by_id = {c.get("U"): c for c in root.iter("C") if c.get("U")}
+    found = []
+    for obj in objects:
+        target = by_id.get(obj.get("Ref") or "")
+        if target is not None and target not in found and target not in objects:
+            found.append(target)
+    return found
+
+
 # Attribute names that may hold secrets; dropped from any extracted template.
 _SECRET_ATTRS = re.compile(r"(pass|pwd|secret|token|key|auth|user|login|cred)", re.I)
 
@@ -326,4 +337,15 @@ def extract_template(xml: bytes, control_type: str, title: str | None = None) ->
         "parent_tag": page.tag if page is not None else None,
         "parent_attrs": dict(_clean(page).attrib) if page is not None else None,
         "wired_objects": [ET.tostring(_clean(c), encoding="unicode") for c in wired[:20]],
+        # What input references point to (a virtual input in the Periphery tree), with
+        # the list it lives in (its parent's type and attributes, no children).
+        "referenced_objects": [
+            {
+                "object": ET.tostring(_clean(r), encoding="unicode"),
+                "parent_type": (parents.get(r).get("Type") if parents.get(r) is not None else None),
+                "parent_attrs": (dict(_clean(parents.get(r)).attrib)
+                                 if parents.get(r) is not None else None),
+            }
+            for r in referenced_objects(root, wired)[:20]
+        ],
     }
