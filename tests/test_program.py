@@ -118,3 +118,8 @@ def test_template_has_no_secrets() -> None:
     assert 'Title="Wallbox"' in template["block"]
     assert len(template["wired_objects"]) == 1 and "Wallbox_Cp" in template["wired_objects"][0]
     assert "hunter2" not in str(template)
+
+
+def test_cut_zip_is_called_incomplete() -> None:
+    result, _ = check_archive("sps_1.zip", _archive()[:100])
+    assert "damaged or incomplete ZIP" in result.problems[0]

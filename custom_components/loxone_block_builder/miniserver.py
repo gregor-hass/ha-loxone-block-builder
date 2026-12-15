@@ -88,12 +88,22 @@ async def fetch_bytes(
                 raise InvalidAuth(f"HTTP {resp.status} for {path}")
             if resp.status != 200:
                 raise CannotConnect(f"HTTP {resp.status} for {path}")
-            data = await resp.content.read(max_size + 1)
+            expected = resp.content_length
+            if expected is not None and expected > max_size:
+                raise CannotConnect(f"Response for {path} is too large")
+            # Read to the end: one read() returns only what has arrived so far.
+            data = bytearray()
+            async for chunk in resp.content.iter_chunked(64 * 1024):
+                data += chunk
+                if len(data) > max_size:
+                    raise CannotConnect(f"Response for {path} is too large")
     except (aiohttp.ClientError, asyncio.TimeoutError) as err:
         raise CannotConnect(str(err)) from err
-    if len(data) > max_size:
-        raise CannotConnect(f"Response for {path} is too large")
-    return data
+    if expected is not None and len(data) != expected:
+        raise CannotConnect(
+            f"Download of {path} was incomplete: {len(data):,} of {expected:,} bytes"
+        )
+    return bytes(data)
 
 
 def named_items(structure: dict[str, Any], key: str) -> list[dict[str, str]]:

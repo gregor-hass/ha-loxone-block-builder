@@ -167,8 +167,11 @@ def check_archive(name: str, raw: bytes) -> tuple[ProgramCheck, bytes | None]:
     try:
         archive = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile:
-        check("zip_valid", False,
-              f"{name} is neither a ZIP archive nor a LoxCC program ({_describe(raw)})")
+        if raw.startswith(b"PK"):
+            problem = f"{name} is a damaged or incomplete ZIP archive ({_describe(raw)})"
+        else:
+            problem = f"{name} is neither a ZIP archive nor a LoxCC program ({_describe(raw)})"
+        check("zip_valid", False, problem)
         return result, None
     with archive:
         names = archive.namelist()

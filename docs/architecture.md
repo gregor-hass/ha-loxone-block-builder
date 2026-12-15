@@ -81,6 +81,8 @@ timestamp wins; of that program the ZIP is preferred (an upload needs the whole 
 else the plain LoxCC is read, which gives the .Loxone download only. A file that is
 neither is reported with its size and first bytes. (Up to 0.5.0-pre.3 a non-ZIP could be
 picked, giving "Not a valid ZIP archive".)
+Downloads are read to the end and checked against the announced length. Up to
+0.5.0-pre.4 only the first chunk was read (16 KB of a ZIP), which also gave that error.
 
 Dialog: the backup page leads to a progress page (`async_show_progress`) while the
 program is read and changed, then to the result page. The result report always lists
