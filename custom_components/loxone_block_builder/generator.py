@@ -247,6 +247,12 @@ def add_block(
     return new_xml, result
 
 
+# Page layout in Loxone Config units, as measured on hand-placed blocks (grid = 96).
+ROW_HEIGHT = 192  # one connector row; an input reference is one row high
+HEADER_HEIGHT = 288  # from a block's top edge to its first input row
+REF_GAP = 960  # free space between an input reference and the block it feeds
+
+
 def _vi_pattern(root: ET.Element, analog: bool) -> ET.Element | None:
     """A virtual input of the right kind to model new ones on.
 
@@ -290,6 +296,14 @@ def _feed_from_virtual_inputs(
     next_number = max(numbers, default=0)
     refs_by_target = {c.get("Ref"): c for c in root.iter("C") if c.get("Type") == "InputRef"}
     block_x, block_y = int(block.get("Px", "0")), int(block.get("Py", "0"))
+    # The references go in the block's input order, one row each, starting level with
+    # the first input they feed (as Loxone Config draws them by hand).
+    order = [co.get("K") for co in block.findall("Co")]
+    value_inputs = sorted(
+        value_inputs, key=lambda v: order.index(v.connector) if v.connector in order else len(order)
+    )
+    first = next((order.index(v.connector) for v in value_inputs if v.connector in order), 0)
+    top = block_y + HEADER_HEIGHT + first * ROW_HEIGHT
     insertions: list[tuple[int, bytes]] = []
     for index, value in enumerate(value_inputs):
         connector = block.find(f"Co[@K='{value.connector}']")
@@ -330,7 +344,7 @@ def _feed_from_virtual_inputs(
 
         # The input reference on the page: modelled on one that points to the pattern,
         # else as Loxone Config 17 writes it (AI <- Q, I <- Qm).
-        x2, y = block_x - 192, block_y + index * 384
+        x2, y = block_x - REF_GAP, top + index * ROW_HEIGHT
         existing = refs_by_target.get(pattern.get("U"))
         if existing is not None:
             ref = copy.deepcopy(existing)
@@ -359,7 +373,7 @@ def _feed_from_virtual_inputs(
         ref.set("Title", title)
         ref.set("Ref", vi.get("U"))
         width = int(ref.get("Px2", "0")) - int(ref.get("Px", "0")) if ref.get("Px") else 2112
-        height = int(ref.get("Py2", "0")) - int(ref.get("Py", "0")) if ref.get("Py") else 192
+        height = ROW_HEIGHT
         ref.set("Px", str(x2 - width))
         ref.set("Py", str(y))
         ref.set("Px2", str(x2))

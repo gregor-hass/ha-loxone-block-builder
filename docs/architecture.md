@@ -123,7 +123,9 @@ and the block input reads the InputRef's `AQ` (also for digital values). New vir
 inputs are copies of one in the program of the same kind (for digital values a switch,
 `Display Type="1"`, first; then "vi ..." names),
 with a new `VI<n>`, `Visu="false"` (no control in the app), the block's room and
-category, and for analog values `MinVal`/`MaxVal` of +-1e9. Diagnostics list all virtual
+category, and for analog values `MinVal`/`MaxVal` of +-1e9. The input references are placed in the block's
+input order, one row (192) apart, level with the first input they feed (a block's first
+input row is 288 below its top) and 960 left of the block, as measured on hand-placed ones. Diagnostics list all virtual
 inputs (`virtual_inputs`).
 
 Not known yet, to verify with Loxone Config on the downloaded file: whether copied

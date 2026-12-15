@@ -232,3 +232,20 @@ def test_values_mode_prefers_a_switch_for_digital_values() -> None:
     _, out = check_archive("sps_new.zip", result.archive)
     new = next(c for c in ET.fromstring(out).iter("C") if c.get("Title") == "Wallbox HA Vc")
     assert new.find("Display").get("Type") == "1"
+
+
+def test_values_mode_places_references_in_input_order() -> None:
+    # Given out of order (as the dialog lists them): power before connected.
+    result = _run_values(values=list(reversed(VALUES)))
+    _, xml = check_archive("sps_new.zip", result.archive)
+    objs = {(c.get("Type"), c.get("Title")): c for c in ET.fromstring(xml).iter("C")}
+    block = objs[("Wallbox", "Wallbox HA")]
+    vc, cp = (objs[("InputRef", f"Wallbox HA {s}")] for s in ("Vc", "Cp"))
+    order = [co.get("K") for co in block.findall("Co")]
+    assert order.index("connected") < order.index("power")
+    # One row apart, in input order, level with the first input, with space to the block.
+    assert int(cp.get("Py")) - int(vc.get("Py")) == 192
+    assert int(vc.get("Py")) == int(block.get("Py")) + 288 + 192 * order.index("connected")
+    for ref in (vc, cp):
+        assert int(ref.get("Py2")) - int(ref.get("Py")) == 192
+        assert int(block.get("Px")) - int(ref.get("Px2")) == 960
