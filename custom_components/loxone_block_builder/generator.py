@@ -248,10 +248,21 @@ def add_block(
 
 
 def _vi_pattern(root: ET.Element, analog: bool) -> ET.Element | None:
-    """A virtual input of the right kind to model new ones on; "vi ..." names first."""
+    """A virtual input of the right kind to model new ones on.
+
+    Digital values are on/off states, so a switch (Display Type 1) is preferred over
+    push buttons and left/right or up/down inputs; then "vi ..." names; then program order.
+    """
     found = [c for c in root.iter("C") if c.get("Type") == "VirtualIn"
              and (c.get("Analog") == "true") == analog]
-    found.sort(key=lambda c: not (c.get("Title") or "").lower().startswith("vi "))
+
+    def rank(c: ET.Element) -> tuple[bool, bool]:
+        display = c.find("Display")
+        switch = display is not None and display.get("Type") == "1"
+        named = (c.get("Title") or "").lower().startswith("vi ")
+        return (not analog and not switch, not named)
+
+    found.sort(key=rank)
     return found[0] if found else None
 
 

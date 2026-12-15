@@ -49,8 +49,8 @@ You now have a device called **Loxone Block Builder** with the three sensors.
 
 Each input you map becomes a **virtual input** in Loxone (hidden in the Loxone app),
 connected to the new block. The program needs one digital and one analog virtual input
-as patterns: create them once in Loxone Config (any name; names starting with "vi " are
-preferred).
+as patterns: create them once in Loxone Config (any name). For the digital one a switch
+type is preferred, then names starting with "vi ".
 
 A block type can only be generated if the program already has one block of that type
 built by hand in Loxone Config; it is used as the template.

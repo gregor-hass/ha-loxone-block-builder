@@ -213,3 +213,22 @@ def test_values_mode_needs_a_pattern() -> None:
     result = _run_values(xml=VI_XML)  # only a digital virtual input in this program
     assert not result.ok
     assert "No analog virtual input" in result.problems[0]
+
+
+def test_values_mode_prefers_a_switch_for_digital_values() -> None:
+    # A "vi" push button comes first, but the switch-type input is the better pattern.
+    xml = PATTERNS.replace(
+        f'<C Type="VirtualIn" IName="VI1" V="179" U="{u(0x70)}" Title="Wallbox_Vc" Analog="false">'.encode(),
+        f'''<C Type="VirtualIn" IName="VI3" V="179" U="{u(0xA0)}" Title="vi taster" Analog="false">
+    <Co K="Q" U="{u(0xA1)}"/>
+    <Co K="Qm" U="{u(0xA2)}"/>
+    <Display Unit="x"/>
+   </C>
+   <C Type="VirtualIn" IName="VI1" V="179" U="{u(0x70)}" Title="Wallbox_Vc" Analog="false">
+    <Display Type="1" Unit="x"/>'''.encode(),
+    )
+    result = _run_values(xml=xml)
+    assert result.ok, result.problems
+    _, out = check_archive("sps_new.zip", result.archive)
+    new = next(c for c in ET.fromstring(out).iter("C") if c.get("Title") == "Wallbox HA Vc")
+    assert new.find("Display").get("Type") == "1"

@@ -120,7 +120,8 @@ wiring is dropped, and every mapped input gets a new virtual input (digital for 
 analog for kW/kWh/%) plus an InputRef left of the block. A real virtual input has outputs
 `Q` and `Qm` and a short name `IName="VI<n>"`; the InputRef reads `AI`<-`Q`, `I`<-`Qm`,
 and the block input reads the InputRef's `AQ` (also for digital values). New virtual
-inputs are copies of one in the program of the same kind ("vi ..." names preferred),
+inputs are copies of one in the program of the same kind (for digital values a switch,
+`Display Type="1"`, first; then "vi ..." names),
 with a new `VI<n>`, `Visu="false"` (no control in the app), the block's room and
 category, and for analog values `MinVal`/`MaxVal` of +-1e9. Diagnostics list all virtual
 inputs (`virtual_inputs`).
