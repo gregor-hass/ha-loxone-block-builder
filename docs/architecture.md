@@ -115,7 +115,7 @@ and the block input reads the InputRef's output. Since 0.5.0-pre.9 the copy also
 own virtual input (objects an InputRef points to are copied), and diagnostics show the
 virtual input under `referenced_objects`.
 
-Since 0.5.0-pre.10 the dialog uses "values mode": only the block is copied, its old input
+Since 0.6.0-pre.1 (code first tagged 0.5.0-pre.10, which the Marketplace did not offer) the dialog uses "values mode": only the block is copied, its old input
 wiring is dropped, and every mapped input gets a new virtual input (digital for on/off,
 analog for kW/kWh/%) plus an InputRef left of the block. A real virtual input has outputs
 `Q` and `Qm` and a short name `IName="VI<n>"`; the InputRef reads `AI`<-`Q`, `I`<-`Qm`,

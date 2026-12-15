@@ -10,6 +10,9 @@
   should install; the Release workflow then creates the `vX.Y.Z` release HACS shows.
 - Two channels: `X.Y.Z-pre.N` is a pre-release (current stage), plain `X.Y.Z` is a release.
   Only the owner decides when something becomes a release.
+- Keep `N` in `-pre.N` at 9 or below: the Marketplace (HACS) compares it as text, so
+  `pre.10` sorts before `pre.9` and is never offered. Bump the base version instead
+  (e.g. `0.5.0-pre.9` -> `0.6.0-pre.1` or `0.5.1-pre.1`).
 - Never commit credentials or anything that identifies the installation: no passwords,
   tokens, usernames, hosts, IPs, Cloud DNS addresses, serial numbers or MAC addresses.
   Logins are entered only in the Home Assistant setup dialog. Use placeholders in docs
