@@ -29,7 +29,7 @@ from homeassistant.helpers.selector import (
 from .blocks import BLOCK_TYPES, KINDS, BlockDefinition
 from .const import VERSION
 from .downloads import async_add_download
-from .generator import generate
+from .generator import ValueInput, generate
 from .miniserver import CannotConnect, InvalidAuth, named_items
 from .program import ProgramError
 from .program_access import async_check_program, backup_folder
@@ -374,6 +374,11 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                 name=block,
                 room_uuid=room.get("uuid"),
                 cat_uuid=cat.get("uuid"),
+                value_inputs=[
+                    ValueInput(i.connector, i.loxone, analog=i.kind != "binary")
+                    for i in definition.inputs
+                    if (self._data.get(CONF_INPUTS) or {}).get(i.key)
+                ],
             )
         )
         if result.added:

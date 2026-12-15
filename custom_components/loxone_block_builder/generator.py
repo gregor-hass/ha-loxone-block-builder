@@ -33,6 +33,15 @@ from .program import (
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{16}$")
 
 
+@dataclass(frozen=True)
+class ValueInput:
+    """A block input fed by a new virtual input (a value from Home Assistant)."""
+
+    connector: str  # the block's input connector (Co K), e.g. "power"
+    suffix: str  # name suffix of the virtual input, e.g. "Cp"
+    analog: bool  # analog value (kW, kWh, %) or digital (on/off)
+
+
 def new_uuid() -> str:
     """A UUID in Loxone's 8-4-4-16 format."""
     h = uuid.uuid4().hex
@@ -132,8 +141,14 @@ def add_block(
     name: str,
     room_uuid: str | None,
     cat_uuid: str | None,
+    value_inputs: list[ValueInput] | None = None,
 ) -> tuple[bytes, GenerateResult]:
-    """Return new program XML with a copy of the template block added."""
+    """Return new program XML with a copy of the template block added.
+
+    With value_inputs, only the block is copied; its inputs are fed by new virtual
+    inputs (modelled on ones in the program) through input references on the page.
+    Without, the objects wired to the template are copied with it.
+    """
     result = GenerateResult()
     root = ET.fromstring(xml)
     # The block the Loxone app shows has the same ID in the program; use it if present.
@@ -153,10 +168,13 @@ def add_block(
     if any(c.get("Title") == name for c in root.iter("C")):
         raise ProgramError(f"An object named {name!r} already exists in the program")
     template_title = template.get("Title") or ""
-    wired = _wired(root, template)
-    # An input reference on the page points to a virtual input in the Periphery tree;
-    # the copy gets its own virtual input, so the two blocks do not share a value.
-    originals = [template, *wired, *referenced_objects(root, wired)]
+    if value_inputs is not None:
+        originals = [template]
+    else:
+        wired = _wired(root, template)
+        # An input reference on the page points to a virtual input in the Periphery
+        # tree; the copy gets its own virtual input, so the blocks do not share a value.
+        originals = [template, *wired, *referenced_objects(root, wired)]
 
     # One new UUID per UUID owned by a copied object; the same mapping is applied to
     # every reference inside the copies, so the copies are wired to each other.
@@ -193,6 +211,12 @@ def add_block(
         for attr in ("Py", "Py2"):
             if (value := clone.get(attr)) and value.lstrip("-").isdigit():
                 clone.set(attr, str(int(value) + offset))
+        if original is template and value_inputs is not None:
+            vi_insertions = _feed_from_virtual_inputs(
+                root, xml, clone, value_inputs, name, control_type,
+                room=room_uuid or template_room, cat=cat_uuid or template_cat, result=result,
+            )
+            insertions += vi_insertions
         title = clone.get("Title") or ""
         if original is template:
             clone.set("Title", name)
@@ -212,12 +236,139 @@ def add_block(
         )
     if template_room and not room_uuid:
         result.warnings.append("The room is new; the copy keeps the template's room for now.")
+    # Input references go on the page next to the new block (right after the template).
+    _, template_end = _span(xml, template.get("U"))
+    insertions = [(template_end if pos == -1 else pos, text) for pos, text in insertions]
     # Insert from the end so earlier positions stay valid; the rest stays byte for byte.
     new_xml = xml
     for pos, fragment in sorted(insertions, key=lambda i: i[0], reverse=True):
         new_xml = new_xml[:pos] + fragment + new_xml[pos:]
     new_xml = _stamp(new_xml)
     return new_xml, result
+
+
+def _vi_pattern(root: ET.Element, analog: bool) -> ET.Element | None:
+    """A virtual input of the right kind to model new ones on; "vi ..." names first."""
+    found = [c for c in root.iter("C") if c.get("Type") == "VirtualIn"
+             and (c.get("Analog") == "true") == analog]
+    found.sort(key=lambda c: not (c.get("Title") or "").lower().startswith("vi "))
+    return found[0] if found else None
+
+
+def _feed_from_virtual_inputs(
+    root: ET.Element,
+    xml: bytes,
+    block: ET.Element,
+    value_inputs: list[ValueInput],
+    name: str,
+    control_type: str,
+    *,
+    room: str | None,
+    cat: str | None,
+    result: GenerateResult,
+) -> list[tuple[int, bytes]]:
+    """Disconnect the copied block's inputs and feed the chosen ones from new
+    virtual inputs. Returns the text insertions for the new objects."""
+    for co in block.findall("Co"):
+        for link in co.findall("In"):
+            co.remove(link)
+        co.attrib.pop("Nc", None)
+    titles = {c.get("Title") for c in root.iter("C")}
+    numbers = [int(m.group(1)) for c in root.iter("C")
+               if (m := re.fullmatch(r"VI(\d+)", c.get("IName") or ""))]
+    next_number = max(numbers, default=0)
+    refs_by_target = {c.get("Ref"): c for c in root.iter("C") if c.get("Type") == "InputRef"}
+    block_x, block_y = int(block.get("Px", "0")), int(block.get("Py", "0"))
+    insertions: list[tuple[int, bytes]] = []
+    for index, value in enumerate(value_inputs):
+        connector = block.find(f"Co[@K='{value.connector}']")
+        if connector is None:
+            raise ProgramError(f"The {control_type} block has no input {value.connector!r}")
+        pattern = _vi_pattern(root, value.analog)
+        kind = "analog" if value.analog else "digital"
+        if pattern is None:
+            raise ProgramError(
+                f"No {kind} virtual input in the program to use as a pattern. Create one in "
+                "Loxone Config (Virtual Inputs), save the project to the Miniserver, then try again."
+            )
+        title = f"{name} {value.suffix}"
+        if title in titles:
+            raise ProgramError(f"An object named {title!r} already exists in the program")
+
+        # The virtual input: a copy of the pattern with new IDs and its own short name.
+        ids: dict[str, str] = {}
+        vi = copy.deepcopy(pattern)
+        for el in vi.iter():
+            if el.get("U"):
+                ids[el.get("U")] = new_uuid()
+                el.set("U", ids[el.get("U")])
+        next_number += 1
+        vi.set("Title", title)
+        vi.set("IName", f"VI{next_number}")
+        if value.analog:  # wide enough for meter readings; the pattern may limit to 100
+            vi.set("MinVal", "-1000000000")
+            vi.set("MaxVal", "1000000000")
+        io = vi.find("IoData")
+        if io is None:
+            io = ET.SubElement(vi, "IoData")
+        io.set("Visu", "false")  # a value from Home Assistant, not a control in the app
+        for attr, value_id in (("Pr", room), ("Cr", cat)):
+            if value_id:
+                io.set(attr, value_id)
+        vi.tail = None
+
+        # The input reference on the page: modelled on one that points to the pattern,
+        # else as Loxone Config 17 writes it (AI <- Q, I <- Qm).
+        x2, y = block_x - 192, block_y + index * 384
+        existing = refs_by_target.get(pattern.get("U"))
+        if existing is not None:
+            ref = copy.deepcopy(existing)
+            for el in ref.iter():
+                if el.get("U"):
+                    el.set("U", new_uuid())
+                for link in el.findall("In"):
+                    source = link.get("Input")
+                    if source not in ids:
+                        raise ProgramError("An input reference reads something other than its virtual input")
+                    link.set("Input", ids[source])
+        else:
+            outputs = {co.get("K"): co.get("U") for co in vi.findall("Co")}
+            if not {"Q", "Qm"} <= set(outputs):
+                raise ProgramError(f"The {kind} virtual input pattern has no Q/Qm outputs")
+            ref = ET.Element("C", {"Type": "InputRef", "V": block.get("V", ""), "U": new_uuid()})
+            for k, source in (("AI", "Q"), ("I", "Qm")):
+                co = ET.SubElement(ref, "Co", K=k, Nc="1", U=new_uuid())
+                ET.SubElement(co, "In", Input=outputs[source])
+            for k in ("AQ", "Q"):
+                ET.SubElement(ref, "Co", K=k, U=new_uuid())
+            ref.set("Cl", "0,0,0")
+            ref.set("Nio", "4")
+            ref.set("WF", "147456")
+            ref.set("LinkRefType", "71")
+        ref.set("Title", title)
+        ref.set("Ref", vi.get("U"))
+        width = int(ref.get("Px2", "0")) - int(ref.get("Px", "0")) if ref.get("Px") else 2112
+        height = int(ref.get("Py2", "0")) - int(ref.get("Py", "0")) if ref.get("Py") else 192
+        ref.set("Px", str(x2 - width))
+        ref.set("Py", str(y))
+        ref.set("Px2", str(x2))
+        ref.set("Py2", str(y + height))
+        ref.tail = None
+        ref_out = ref.find("Co[@K='AQ']")
+        if ref_out is None:
+            raise ProgramError("The input reference has no AQ output")
+
+        # The block input reads the reference's output (as Loxone Config wires it).
+        ET.SubElement(connector, "In", Input=ref_out.get("U"))
+        connector.set("Nc", "1")
+
+        _, vi_end = _span(xml, pattern.get("U"))
+        insertions.append((vi_end, b"\n" + ET.tostring(vi, encoding="utf-8")))
+        insertions.append((-1, b"\n" + ET.tostring(ref, encoding="utf-8")))
+        result.added.append(f"VirtualIn ({kind}): {title}")
+        result.added.append(f"InputRef: {title}")
+        titles.add(title)
+    return insertions
 
 
 def verify_xml(original: bytes, changed: bytes, result: GenerateResult) -> None:
@@ -281,6 +432,7 @@ def generate(
     name: str,
     room_uuid: str | None,
     cat_uuid: str | None,
+    value_inputs: list[ValueInput] | None = None,
 ) -> GenerateResult:
     """Full offline run: check original, add block, verify, repack, re-check."""
     original_check, xml = check_archive("original", raw)
@@ -291,6 +443,7 @@ def generate(
         new_xml, result = add_block(
             xml, control_type=control_type, template_uuid=template_uuid, template_room=template_room,
             template_cat=template_cat, name=name, room_uuid=room_uuid, cat_uuid=cat_uuid,
+            value_inputs=value_inputs,
         )
     except ProgramError as err:
         return GenerateResult(problems=[str(err)])

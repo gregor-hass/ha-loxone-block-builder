@@ -113,9 +113,17 @@ Config 17 keeps a virtual input in the Periphery tree (`VirtualInCaption`); on t
 `InputRef` (`Ref` = the input's U, `LinkRefType="71"`) reads its `AQ`/`Q` through `AI`/`I`,
 and the block input reads the InputRef's output. Since 0.5.0-pre.9 the copy also gets its
 own virtual input (objects an InputRef points to are copied), and diagnostics show the
-virtual input under `referenced_objects`. Next: create a new virtual input + InputRef for
-every block input, modelled on the user's hand-made one, instead of copying the
-template's PushButton/PushDimmer objects.
+virtual input under `referenced_objects`.
+
+Since 0.5.0-pre.10 the dialog uses "values mode": only the block is copied, its old input
+wiring is dropped, and every mapped input gets a new virtual input (digital for on/off,
+analog for kW/kWh/%) plus an InputRef left of the block. A real virtual input has outputs
+`Q` and `Qm` and a short name `IName="VI<n>"`; the InputRef reads `AI`<-`Q`, `I`<-`Qm`,
+and the block input reads the InputRef's `AQ` (also for digital values). New virtual
+inputs are copies of one in the program of the same kind ("vi ..." names preferred),
+with a new `VI<n>`, `Visu="false"` (no control in the app), the block's room and
+category, and for analog values `MinVal`/`MaxVal` of +-1e9. Diagnostics list all virtual
+inputs (`virtual_inputs`).
 
 Not known yet, to verify with Loxone Config on the downloaded file: whether copied
 virtual inputs need new names/addresses for the Loxone app, whether objects need new

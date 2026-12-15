@@ -47,6 +47,7 @@ class BlockInput:
     label: str  # English label, used in summaries
     kind: str  # key of KINDS
     required: bool = False
+    connector: str = ""  # the input's connector key (Co K) on the block in the program
 
 
 @dataclass(frozen=True)
@@ -66,11 +67,11 @@ WALLBOX = BlockDefinition(
     control_type="Wallbox2",
     program_type="Wallbox",
     inputs=(
-        BlockInput("vc", "Vc", "Vehicle connected", "binary", required=True),
-        BlockInput("cac", "Cac", "Charging active", "binary"),
-        BlockInput("cp", "Cp", "Charging power", "power", required=True),
-        BlockInput("mr", "Mr", "Meter reading", "energy"),
-        BlockInput("soc", "SoC", "Vehicle state of charge", "percent"),
+        BlockInput("vc", "Vc", "Vehicle connected", "binary", required=True, connector="connected"),
+        BlockInput("cac", "Cac", "Charging active", "binary", connector="active"),
+        BlockInput("cp", "Cp", "Charging power", "power", required=True, connector="power"),
+        BlockInput("mr", "Mr", "Meter reading", "energy", connector="energy"),
+        BlockInput("soc", "SoC", "Vehicle state of charge", "percent", connector="stateOfCharge"),
     ),
 )
 

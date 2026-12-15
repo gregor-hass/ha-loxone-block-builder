@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from custom_components.loxone_block_builder.generator import generate, identities
+from custom_components.loxone_block_builder.generator import ValueInput, generate, identities
 from custom_components.loxone_block_builder.program import check_archive
 
 from .test_program import _archive
@@ -36,6 +36,9 @@ XML = f"""<?xml version="1.0" encoding="utf-8"?>
     <Co K="allow" Inv="true" U="{u(0x43)}"/>
     <Co K="connected" Nc="1" U="{u(0x44)}"><In Input="{u(0x52)}"/></Co>
     <Co K="power" Nc="1" U="{u(0x45)}"><In Input="{u(0x62)}"/></Co>
+    <Co K="energy" U="{u(0x47)}"/>
+    <Co K="active" U="{u(0x48)}"/>
+    <Co K="stateOfCharge" U="{u(0x49)}"/>
     <Co K="outPower" U="{u(0x46)}"/>
     <IoData Visu="true" Cr="{CAT_ENERGY}" Pr="{ROOM_CARPORT}" UseInFav="true"/>
    </C>
@@ -99,8 +102,8 @@ VI_XML = XML.replace(
     f'<C Type="Page" V="179" U="{u(4)}" Title="Carport">'.encode(),
     f'''<C Type="VirtualInCaption" V="179" U="{u(5)}" Title="Virtuelle Eingänge">
    <C Type="VirtualIn" V="179" U="{u(0x70)}" Title="Wallbox_Vc">
-    <Co K="AQ" U="{u(0x71)}"/>
-    <Co K="Q" U="{u(0x72)}"/>
+    <Co K="Q" U="{u(0x71)}"/>
+    <Co K="Qm" U="{u(0x72)}"/>
    </C>
   </C>
   <C Type="Page" V="179" U="{u(4)}" Title="Carport">
@@ -110,7 +113,7 @@ VI_XML = XML.replace(
     <Co K="AQ" U="{u(0x83)}"/>
     <Co K="Q" U="{u(0x84)}"/>
    </C>'''.encode(),
-).replace(f'<In Input="{u(0x52)}"/>'.encode(), f'<In Input="{u(0x84)}"/>'.encode())
+).replace(f'<In Input="{u(0x52)}"/>'.encode(), f'<In Input="{u(0x83)}"/>'.encode())
 
 
 def test_virtual_input_gets_its_own_copy() -> None:
@@ -133,8 +136,8 @@ def test_virtual_input_gets_its_own_copy() -> None:
     assert vi in list(caption)
     # Chain: new VI -> new InputRef -> new Wallbox.
     assert ref.get("Ref") == vi.get("U")
-    assert ref.find("Co[@K='I']/In").get("Input") == vi.find("Co[@K='Q']").get("U")
-    assert block.find("Co[@K='connected']/In").get("Input") == ref.find("Co[@K='Q']").get("U")
+    assert ref.find("Co[@K='I']/In").get("Input") == vi.find("Co[@K='Qm']").get("U")
+    assert block.find("Co[@K='connected']/In").get("Input") == ref.find("Co[@K='AQ']").get("U")
 
 
 def test_diagnostics_template_shows_the_virtual_input() -> None:
@@ -143,3 +146,70 @@ def test_diagnostics_template_shows_the_virtual_input() -> None:
     template = extract_template(VI_XML, "Wallbox")
     (ref,) = template["referenced_objects"]
     assert 'Type="VirtualIn"' in ref["object"] and ref["parent_type"] == "VirtualInCaption"
+
+
+# Patterns for new virtual inputs, as Loxone Config 17 writes them (made-up IDs).
+PATTERNS = VI_XML.replace(
+    f'<C Type="VirtualIn" V="179" U="{u(0x70)}" Title="Wallbox_Vc">'.encode(),
+    f'''<C Type="VirtualIn" IName="VI2" V="179" U="{u(0x90)}" Title="vi analog" Cl="238,238,238" Nio="2" WF="16400" Analog="true" MaxVal="100">
+    <Co K="Q" U="{u(0x91)}"/>
+    <Co K="Qm" U="{u(0x92)}"/>
+    <IoData Visu="true" Cr="{CAT_ENERGY}" Pr="{ROOM_CARPORT}" St="2"/>
+   </C>
+   <C Type="VirtualIn" IName="VI1" V="179" U="{u(0x70)}" Title="Wallbox_Vc" Analog="false">'''.encode(),
+)
+VALUES = [ValueInput("connected", "Vc", analog=False), ValueInput("power", "Cp", analog=True)]
+
+
+def _run_values(values=VALUES, xml=PATTERNS):
+    return generate(
+        _archive(xml), control_type="Wallbox", template_uuid=u(0x40),
+        template_room=ROOM_CARPORT, template_cat=CAT_ENERGY, name="Wallbox HA",
+        room_uuid=ROOM_GARAGE, cat_uuid=CAT_ENERGY, value_inputs=values,
+    )
+
+
+def test_values_mode_adds_block_and_virtual_inputs_only() -> None:
+    result = _run_values()
+    assert result.ok, result.problems
+    assert result.added == [
+        "VirtualIn (digital): Wallbox HA Vc", "InputRef: Wallbox HA Vc",
+        "VirtualIn (analog): Wallbox HA Cp", "InputRef: Wallbox HA Cp",
+        "Wallbox: Wallbox HA",
+    ]
+
+
+def test_values_mode_wiring() -> None:
+    result = _run_values()
+    _, xml = check_archive("sps_new.zip", result.archive)
+    root = ET.fromstring(xml)
+    assert max(identities(root).values()) == 1
+    objs = {(c.get("Type"), c.get("Title")): c for c in root.iter("C")}
+    block = objs[("Wallbox", "Wallbox HA")]
+    caption = next(c for c in root.iter("C") if c.get("Type") == "VirtualInCaption")
+    for suffix, connector, analog in (("Vc", "connected", "false"), ("Cp", "power", "true")):
+        vi = objs[("VirtualIn", f"Wallbox HA {suffix}")]
+        ref = objs[("InputRef", f"Wallbox HA {suffix}")]
+        assert vi in list(caption) and vi.get("Analog") == analog
+        assert vi.find("IoData").get("Visu") == "false"
+        assert vi.find("IoData").get("Pr") == ROOM_GARAGE
+        assert ref.get("Ref") == vi.get("U")
+        assert ref.find("Co[@K='AI']/In").get("Input") == vi.find("Co[@K='Q']").get("U")
+        assert ref.find("Co[@K='I']/In").get("Input") == vi.find("Co[@K='Qm']").get("U")
+        links = block.findall(f"Co[@K='{connector}']/In")
+        assert [link.get("Input") for link in links] == [ref.find("Co[@K='AQ']").get("U")]
+        assert int(ref.get("Px2")) < int(block.get("Px"))
+    # Short names are new and unique; analog range is wide enough for meter readings.
+    inames = [c.get("IName") for c in root.iter("C") if c.get("IName")]
+    assert len(inames) == len(set(inames)) == 4
+    assert objs[("VirtualIn", "Wallbox HA Cp")].get("MaxVal") == "1000000000"
+    # Inputs without a value are not connected (the template's other wires are dropped).
+    assert block.find("Co[@K='energy']/In") is None
+    # The original keeps its wiring.
+    assert objs[("Wallbox", "Wallbox")].find("Co[@K='connected']/In") is not None
+
+
+def test_values_mode_needs_a_pattern() -> None:
+    result = _run_values(xml=VI_XML)  # only a digital virtual input in this program
+    assert not result.ok
+    assert "No analog virtual input" in result.problems[0]

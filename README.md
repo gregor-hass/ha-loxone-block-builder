@@ -6,7 +6,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.5.0-pre.9.** Connects to your Miniserver with its own login. Shows
+**Status: 0.5.0-pre.10.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). It never writes to or
@@ -47,6 +47,11 @@ You now have a device called **Loxone Block Builder** with the three sensors.
 7. **Finish** saves the draft as its own device with a **Status** sensor (`Draft`), also
    when generating failed. Edit it later with the block's **⋮ → Reconfigure**.
 
+Each input you map becomes a **virtual input** in Loxone (hidden in the Loxone app),
+connected to the new block. The program needs one digital and one analog virtual input
+as patterns: create them once in Loxone Config (any name; names starting with "vi " are
+preferred).
+
 A block type can only be generated if the program already has one block of that type
 built by hand in Loxone Config; it is used as the template.
 
@@ -54,7 +59,7 @@ built by hand in Loxone Config; it is used as the template.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.5.0-pre.9*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.5.0-pre.10*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend

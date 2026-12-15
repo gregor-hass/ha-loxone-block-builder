@@ -14,11 +14,12 @@ from unittest.mock import patch
 from custom_components.loxone_block_builder.const import DOMAIN
 from custom_components.loxone_block_builder.program import check_archive
 
+from .test_generator_real_shape import PATTERNS
 from .test_program import _archive
 
 
 def _fake_program():
-    raw = _archive()
+    raw = _archive(PATTERNS)
     result, xml = check_archive("sps_1.zip", raw)
 
     async def fake(hass, data):
@@ -151,10 +152,10 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert result["step_id"] == "result"
     report = result["description_placeholders"]["report"]
     assert result["description_placeholders"]["version"]
-    assert report.startswith("## ✅ Changed program ready")
+    assert report.startswith("## ✅ Changed program ready"), report
     assert "✅ Read the current program `sps_1.zip`" in report
     assert "No backup made" in report
-    assert "Wallbox: Wallbox HA" in report and "/api/loxone_block_builder/download/" in report
+    assert "VirtualIn (digital): Wallbox HA Vc" in report and "/api/loxone_block_builder/download/" in report
     assert "Nothing was written to the Miniserver" in report
     assert "save **Wallbox HA** as a draft" in report
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})

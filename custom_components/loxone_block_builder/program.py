@@ -348,4 +348,9 @@ def extract_template(xml: bytes, control_type: str, title: str | None = None) ->
             }
             for r in referenced_objects(root, wired)[:20]
         ],
+        # Every virtual input, as patterns for new ones (no secrets in them, but cleaned).
+        "virtual_inputs": [
+            ET.tostring(_clean(c), encoding="unicode")
+            for c in root.iter("C") if c.get("Type") == "VirtualIn"
+        ][:30],
     }
