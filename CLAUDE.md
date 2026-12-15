@@ -2,6 +2,10 @@
 
 - Never write to, upload to, or restart the Loxone Miniserver without the owner's
   explicit approval for that specific change. Reading is fine.
+- The value sync is the one approved runtime write: values only, only to the virtual
+  inputs the tool generated for a block, only while that block's "Sync values to Loxone"
+  switch is on (off by default). Do not widen it (other objects, programs, restarts)
+  without new approval.
 - There is only one Miniserver (a live house, no test unit). Treat every write as
   production.
 - The integration is standalone: it has its own Miniserver login in its config flow.

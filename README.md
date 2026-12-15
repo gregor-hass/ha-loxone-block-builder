@@ -6,11 +6,14 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.6.0-pre.1.** Connects to your Miniserver with its own login. Shows
+**Status: 0.6.0.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
-`.Loxone` file for Loxone Config and the `sps_new.zip` archive). It never writes to or
-restarts the Miniserver; uploading is prepared in code but switched off. See [docs/architecture.md](docs/architecture.md) for the plan.
+`.Loxone` file for Loxone Config and the `sps_new.zip` archive) that you apply with Loxone
+Config. Each block has a **Sync values to Loxone** switch (off by default) that sends the
+mapped entities to the block's virtual inputs. It never uploads a program or restarts the
+Miniserver; uploading is prepared in code but switched off, and **Check upload readiness**
+shows (read-only) whether it could work. See [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Install with HACS
 
@@ -59,12 +62,39 @@ built by hand in Loxone Config; it is used as the template.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.6.0-pre.1*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.6.0*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
   cache**, or close the app fully and open it again.
 - **Browser:** reload the page (Ctrl+F5).
+
+## Send values to Loxone (sync)
+
+After you applied the generated program (open the `.Loxone` file in Loxone Config and
+**Save in Miniserver**), turn on the block's **Sync values to Loxone** switch
+(**Settings → Devices & services → Loxone Block Builder → the block's device**).
+
+- It first reads the program running on the Miniserver and looks up the block's virtual
+  inputs by name (`<block name> Vc`, `<block name> Cp`, …). Inputs it cannot find get a
+  notification and nothing is sent to them; it looks again every 5 minutes.
+- Then it sends every mapped value, and each change after that, converted to the unit
+  the block expects (W → kW, Wh → kWh, on/off → 1/0). Unknown or unavailable states are
+  not sent.
+- Every 5 minutes it sends all values again, because virtual inputs start at 0 after a
+  Miniserver restart.
+- The switch's attributes show per input the last value sent, when, and the last error.
+- It only writes values to these virtual inputs: never the program, never a restart.
+  Turning the switch off stops sending; the inputs keep their last value. The switch
+  remembers its state across Home Assistant restarts.
+
+## Check upload readiness
+
+**Check upload readiness** (on the Miniserver device) shows in a notification whether
+an upload from Home Assistant could work, without writing anything: local address (not
+Cloud DNS), Miniserver state and firmware, current program, FTP reachable and login
+accepted (FTP is off by default since firmware 16.1), `/prog` listing, and no pending
+`sps_new` file. Uploading itself stays switched off.
 
 ## Back up the Miniserver program
 
@@ -77,7 +107,7 @@ shows the result. These files contain your Loxone users and passwords: keep them
 ## Release channels
 
 There are two channels. **Pre-release** versions look like `0.4.0-pre.1`; **release**
-versions look like `0.4.0`. The project is currently in pre-release. HACS only offers
+versions look like `0.4.0`. 0.6.0 is the first release. HACS only offers
 pre-releases when they are switched on: **Settings → Devices & services → HACS → Loxone
 Block Builder** (service) **→** switch **Pre-release** on.
 

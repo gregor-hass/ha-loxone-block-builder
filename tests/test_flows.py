@@ -247,3 +247,45 @@ def test_upload_is_disabled() -> None:
         deploy.upload_program("h", "u", "p", b"x")
     with pytest.raises(deploy.UploadDisabled):
         deploy.wait_until_running(lambda: 5)
+
+
+async def test_preflight_button(hass: HomeAssistant, mock_fetch) -> None:
+    """The readiness button only reads (GETs, FTP listing) and reports in a notification."""
+    from custom_components.loxone_block_builder.preflight import OK, Check
+
+    from .test_preflight import READ_ONLY, FakeFTP
+
+    answers = {
+        "/jdev/sps/state": b'{"LL": {"value": "5", "Code": "200"}}',
+        "/jdev/cfg/version": b'{"LL": {"value": "16.1.2.3", "Code": "200"}}',
+        "/dev/fslist/prog": b"-rw 123 Jan 01 12:00 sps_0001_20260101120000.zip\n",
+    }
+    paths: list[str] = []
+    messages: list[str] = []
+
+    async def fake_fetch(session, host, port, user, password, path, verify_ssl=True):
+        paths.append(path)
+        return answers[path]
+
+    FakeFTP.calls = []
+    access = "custom_components.loxone_block_builder.program_access"
+    with (
+        patch(f"{access}.fetch_bytes", fake_fetch),
+        patch(f"{access}.address_check", lambda host: Check("Local address", OK, "local")),
+        patch("custom_components.loxone_block_builder.preflight.ftplib.FTP", FakeFTP),
+        patch(
+            "custom_components.loxone_block_builder.button.persistent_notification.async_create",
+            lambda hass, message, **kw: messages.append(message),
+        ),
+    ):
+        entry = await _setup(hass)
+        from custom_components.loxone_block_builder.button import PreflightButton
+
+        button = PreflightButton(entry)
+        button.hass = hass
+        await button.async_press()
+    assert paths == list(answers)  # GETs only
+    assert FakeFTP.calls and set(FakeFTP.calls) <= READ_ONLY
+    (message,) = messages
+    assert "Ready for an upload" in message and "16.1.2.3" in message
+    assert "nothing was written" in message

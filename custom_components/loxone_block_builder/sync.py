@@ -1,0 +1,126 @@
+"""Value sync: Home Assistant entity states -> the block's virtual inputs in Loxone.
+
+This WRITES values to the Miniserver (GET /dev/sps/io/<uuid>/<value>), but only:
+
+- to virtual inputs this tool generated for the block ("<block name> <suffix>"),
+  found by title in the program actually running on the Miniserver (read first),
+- while the block's "Sync values to Loxone" switch is on (off by default),
+- values only: the program is never changed and the Miniserver never restarted.
+
+Values are sent on every change and all again every few minutes, because virtual
+inputs start at 0 after a Miniserver restart.
+"""
+
+from __future__ import annotations
+
+import logging
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from homeassistant.const import STATE_ON
+from homeassistant.core import State
+
+from .blocks import KINDS, BlockDefinition
+
+_LOGGER = logging.getLogger(__name__)
+
+RESEND_MINUTES = 5
+
+
+def vi_title(block_name: str, suffix: str) -> str:
+    """The title the generator gives a block's virtual input."""
+    return f"{block_name} {suffix}"
+
+
+def convert(kind: str, state: State | None) -> float | None:
+    """The value Loxone expects, or None when the state has no usable value."""
+    if state is None:
+        return None
+    if kind == "binary":
+        if state.state in ("on", "off"):
+            return 1.0 if state.state == STATE_ON else 0.0
+        return None
+    try:
+        number = float(state.state)
+    except ValueError:
+        return None  # unknown, unavailable, text
+    factors = KINDS[kind]["units"] or {}
+    unit = state.attributes.get("unit_of_measurement")
+    if unit not in factors:
+        return None
+    return number * factors[unit]
+
+
+def format_value(value: float) -> str:
+    """Plain number for the URL: no exponent, no trailing zeros."""
+    text = f"{value:.4f}".rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
+def find_virtual_inputs(xml: bytes, titles: list[str]) -> dict[str, str | None]:
+    """UUID of the VirtualIn with each title; None if missing or not unique."""
+    root = ET.fromstring(xml)
+    found: dict[str, list[str]] = {t: [] for t in titles}
+    for c in root.iter("C"):
+        if c.get("Type") == "VirtualIn" and c.get("Title") in found and c.get("U"):
+            found[c.get("Title")].append(c.get("U"))
+    return {t: (u[0] if len(u) == 1 else None) for t, u in found.items()}
+
+
+@dataclass
+class InputSync:
+    """One mapped input: where its value comes from and where it goes."""
+
+    key: str
+    entity_id: str
+    kind: str
+    title: str
+    uuid: str | None = None
+    last_sent: float | None = None
+    last_error: str | None = None
+    last_ok: datetime | None = None
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "entity": self.entity_id,
+            "virtual_input": self.title,
+            "found": self.uuid is not None,
+            "last_sent": self.last_sent,
+            "last_ok": self.last_ok.isoformat() if self.last_ok else None,
+            "error": self.last_error,
+        }
+
+
+@dataclass
+class BlockSync:
+    """All inputs of one block."""
+
+    block_name: str
+    inputs: list[InputSync] = field(default_factory=list)
+
+    @classmethod
+    def from_data(cls, block_name: str, definition: BlockDefinition, mapped: dict[str, str]) -> BlockSync:
+        sync = cls(block_name)
+        for block_input in definition.inputs:
+            entity_id = mapped.get(block_input.key)
+            if entity_id:
+                sync.inputs.append(InputSync(
+                    block_input.key, entity_id, block_input.kind,
+                    vi_title(block_name, block_input.loxone),
+                ))
+        return sync
+
+    def resolve(self, xml: bytes) -> list[str]:
+        """Look the virtual inputs up in the running program. Returns problems."""
+        uuids = find_virtual_inputs(xml, [i.title for i in self.inputs])
+        problems = []
+        for item in self.inputs:
+            item.uuid = uuids[item.title]
+            if item.uuid is None:
+                item.last_error = "Virtual input not found (or not unique) in the running program"
+                problems.append(f"{item.title}: {item.last_error}")
+            else:
+                item.last_error = None
+        return problems

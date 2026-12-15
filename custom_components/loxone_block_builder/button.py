@@ -1,4 +1,4 @@
-"""Back up program button. Reads from the Miniserver; never writes to it."""
+"""Buttons: back up the program, check upload readiness. Read-only; never write to the Miniserver."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from . import LoxoneBlockBuilderConfigEntry
 from .const import DOMAIN
 from .miniserver import CannotConnect, InvalidAuth
 from .program import ProgramError
-from .program_access import async_backup_program
+from .preflight import report
+from .program_access import async_backup_program, async_preflight
 
 
 async def async_setup_entry(
@@ -23,7 +24,7 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Add the backup button."""
-    async_add_entities([BackupProgramButton(entry)])
+    async_add_entities([BackupProgramButton(entry), PreflightButton(entry)])
 
 
 class BackupProgramButton(ButtonEntity):
@@ -64,4 +65,27 @@ class BackupProgramButton(ButtonEntity):
             )
         persistent_notification.async_create(
             self.hass, message, title="Loxone program backup", notification_id=f"{DOMAIN}_backup"
+        )
+
+
+class PreflightButton(ButtonEntity):
+    """Check whether an upload could work, without writing anything."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "preflight"
+    _attr_icon = "mdi:clipboard-check-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry: LoxoneBlockBuilderConfigEntry) -> None:
+        """Initialize."""
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_preflight"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    async def async_press(self) -> None:
+        """Run the read-only checks and report them as a notification."""
+        result = await async_preflight(self.hass, dict(self._entry.data))
+        persistent_notification.async_create(
+            self.hass, report(result), title="Loxone upload readiness",
+            notification_id=f"{DOMAIN}_preflight",
         )

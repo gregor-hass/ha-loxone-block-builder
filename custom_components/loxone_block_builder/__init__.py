@@ -1,7 +1,8 @@
 """Loxone Block Builder: create Loxone function blocks from Home Assistant.
 
-Current version only reads the Miniserver structure file. It never writes to
-or restarts the Miniserver.
+Reads the Miniserver (structure, program). The only writes are input values for
+the generated virtual inputs, while a block's "Sync values to Loxone" switch is on.
+It never uploads a program or restarts the Miniserver.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from .coordinator import StructureCoordinator
 from .downloads import async_register as async_register_downloads
 
-PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 
 type LoxoneBlockBuilderConfigEntry = ConfigEntry[StructureCoordinator]
 

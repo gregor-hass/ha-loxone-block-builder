@@ -1,4 +1,4 @@
-"""Home Assistant side of program access: download, check, back up. Read-only."""
+"""Home Assistant side of program access: download, check, back up, preflight. Read-only."""
 
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DOMAIN
-from .miniserver import fetch_bytes
+from .miniserver import CannotConnect, InvalidAuth, fetch_bytes
+from .preflight import OK, WARN, Preflight, address_check, ftp_checks, jdev_value, program_check, state_check
 from .program import ProgramCheck, backup, check_archive, newest_archive
 
 
@@ -58,3 +59,32 @@ async def async_backup_program(hass: HomeAssistant, data: dict[str, Any]) -> tup
         return result, None
     files = await hass.async_add_executor_job(backup, backup_folder(hass), name, raw, xml)
     return result, files
+
+
+async def async_preflight(hass: HomeAssistant, data: dict[str, Any]) -> Preflight:
+    """Upload readiness check. Read-only: GETs and an FTP listing, no writes."""
+    result = Preflight()
+    host = data[CONF_HOST]
+    result.checks.append(await hass.async_add_executor_job(address_check, host))
+    session = async_get_clientsession(hass)
+    args = (session, host, data[CONF_PORT], data[CONF_USERNAME], data[CONF_PASSWORD])
+    verify = data.get(CONF_VERIFY_SSL, True)
+    try:
+        result.checks.append(state_check(await fetch_bytes(*args, "/jdev/sps/state", verify_ssl=verify)))
+        try:
+            version = jdev_value(await fetch_bytes(*args, "/jdev/cfg/version", verify_ssl=verify))
+            result.add("Firmware", OK, version)
+        except (CannotConnect, ValueError) as err:
+            result.add("Firmware", WARN, f"Not readable: {err}")
+        check, result.program = program_check(
+            await fetch_bytes(*args, "/dev/fslist/prog", verify_ssl=verify)
+        )
+        result.checks.append(check)
+    except InvalidAuth as err:
+        result.add("Miniserver login", FAIL, f"Refused ({err})")
+    except CannotConnect as err:
+        result.add("Miniserver reachable", FAIL, str(err))
+    result.checks += await hass.async_add_executor_job(
+        ftp_checks, host, data[CONF_USERNAME], data[CONF_PASSWORD]
+    )
+    return result

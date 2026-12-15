@@ -142,3 +142,25 @@ duplicate IDs, references, LoxCC CRC, ZIP), upload over FTP (port 21, local addr
 `sps_new.zip` with read-back check, then `/jdev/sps/restart` and wait for
 `/jdev/sps/state` = 5. The dialog asks whether to back up first and confirms again before
 the upload and restart.
+
+## Value sync (since 0.6.0)
+
+`sync.py` and `switch.py`. One **Sync values to Loxone** switch per block, off by
+default; turning it on is the owner's approval for these value writes. When on: download
+the running program (read), find each mapped input's `VirtualIn` by title
+`<block name> <suffix>` (must be unique), then `GET /jdev/sps/io/<uuid>/<value>` for every
+value, on each state change (unchanged values are skipped) and all again every 5 minutes
+(virtual inputs start at 0 after a Miniserver restart). Units are converted per input kind
+(`KINDS` in `blocks.py`); states without a usable value are not sent. A non-200 answer is
+an error on that input (attribute and log), never retried in a loop. Missing inputs get a
+notification and are looked up again every 5 minutes.
+
+## Upload readiness (since 0.6.0)
+
+`preflight.py`, button **Check upload readiness**. Read-only: address is local (not
+`*.loxonecloud.com`, private or link-local IP), `/jdev/sps/state` is 5, `/jdev/cfg/version`,
+newest program in `/dev/fslist/prog`, FTP port 21 answers, login works, `/prog` lists
+(only USER, PASS, CWD, NLST, QUIT), and no `sps_new*` is pending. Ideas from the `lox` CLI
+to add to the real upload: refuse when the running program changed since generating, and
+download again after the restart to confirm the Miniserver runs exactly the uploaded file.
+

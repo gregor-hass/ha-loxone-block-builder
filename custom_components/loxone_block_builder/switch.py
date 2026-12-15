@@ -1,0 +1,184 @@
+"""Per block: "Sync values to Loxone" switch. Off by default.
+
+While on, the mapped Home Assistant entities are sent to the block's virtual inputs
+on the Miniserver (see sync.py). Turning it on is the owner's approval for these
+value writes; the program itself is never changed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import timedelta
+from typing import Any
+
+from homeassistant.components import persistent_notification
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_PASSWORD,
+    CONF_PORT,
+    CONF_USERNAME,
+    CONF_VERIFY_SSL,
+    STATE_ON,
+)
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import dt as dt_util
+
+from . import LoxoneBlockBuilderConfigEntry
+from .block_flow import CONF_BLOCK_TYPE, CONF_INPUTS, CONF_NAME
+from .blocks import BLOCK_TYPES
+from .const import DOMAIN
+from .miniserver import CannotConnect, InvalidAuth, send_value
+from .program import ProgramError
+from .program_access import async_check_program
+from .sync import RESEND_MINUTES, BlockSync, InputSync, convert, format_value
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: LoxoneBlockBuilderConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """One sync switch per block."""
+    for subentry_id, subentry in entry.subentries.items():
+        if subentry.subentry_type == "block":
+            async_add_entities([SyncSwitch(entry, subentry)], config_subentry_id=subentry_id)
+
+
+class SyncSwitch(SwitchEntity, RestoreEntity):
+    """Send the block's input values to its virtual inputs while on."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "sync"
+    _attr_icon = "mdi:sync"
+
+    def __init__(self, entry: LoxoneBlockBuilderConfigEntry, subentry: ConfigSubentry) -> None:
+        """Initialize from the block's subentry."""
+        self._entry = entry
+        data = subentry.data
+        definition = BLOCK_TYPES[data[CONF_BLOCK_TYPE]]
+        self._sync = BlockSync.from_data(data.get(CONF_NAME, subentry.title), definition, data.get(CONF_INPUTS) or {})
+        self._attr_unique_id = f"{subentry.subentry_id}_sync"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
+        self._attr_is_on = False
+        self._unsubs: list[Any] = []
+        self._lock = asyncio.Lock()
+        self._resolved = False
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Per input: entity, virtual input, last value sent, last error."""
+        return {item.key: item.summary() for item in self._sync.inputs}
+
+    async def async_added_to_hass(self) -> None:
+        """Resume if it was on before Home Assistant restarted."""
+        last = await self.async_get_last_state()
+        if last is not None and last.state == STATE_ON:
+            self._attr_is_on = True
+            self.hass.async_create_task(self._start())
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Stop listening."""
+        self._stop()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Start syncing: find the virtual inputs, send all values, then follow changes."""
+        self._attr_is_on = True
+        self.async_write_ha_state()
+        await self._start()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop syncing. The virtual inputs keep their last value."""
+        self._stop()
+        self._attr_is_on = False
+        self.async_write_ha_state()
+
+    async def _start(self) -> None:
+        self._stop()
+        await self._resolve()
+        self._unsubs.append(async_track_state_change_event(
+            self.hass, [i.entity_id for i in self._sync.inputs], self._on_change
+        ))
+        self._unsubs.append(async_track_time_interval(
+            self.hass, self._resend, timedelta(minutes=RESEND_MINUTES)
+        ))
+        await self._send_all(force=True)
+
+    def _stop(self) -> None:
+        while self._unsubs:
+            self._unsubs.pop()()
+
+    async def _resolve(self) -> None:
+        """Find the virtual inputs in the program running on the Miniserver (read)."""
+        try:
+            _, _, _, xml = await async_check_program(self.hass, dict(self._entry.data))
+            if xml is None:
+                raise ProgramError("The program on the Miniserver could not be read")
+            problems = await self.hass.async_add_executor_job(self._sync.resolve, xml)
+        except (CannotConnect, InvalidAuth, ProgramError) as err:
+            problems = [f"Reading the program failed: {err}"]
+            for item in self._sync.inputs:
+                item.last_error = problems[0]
+        self._resolved = not problems
+        if problems:
+            persistent_notification.async_create(
+                self.hass,
+                "Some values cannot be sent yet. Nothing was sent to these inputs:\n\n"
+                + "\n".join(f"- ❌ {p}" for p in problems)
+                + "\n\nApply the generated program to the Miniserver first (it adds these "
+                "virtual inputs). The sync looks again every "
+                f"{RESEND_MINUTES} minutes.",
+                title=f"Loxone sync: {self._sync.block_name}",
+                notification_id=f"{DOMAIN}_sync_{self.unique_id}",
+            )
+        else:
+            persistent_notification.async_dismiss(self.hass, f"{DOMAIN}_sync_{self.unique_id}")
+
+    @callback
+    def _on_change(self, event: Event[EventStateChangedData]) -> None:
+        entity_id = event.data["entity_id"]
+        for item in self._sync.inputs:
+            if item.entity_id == entity_id:
+                self.hass.async_create_task(self._send(item, force=False))
+
+    async def _resend(self, _now=None) -> None:
+        if not self._resolved:
+            await self._resolve()
+        await self._send_all(force=True)
+
+    async def _send_all(self, force: bool) -> None:
+        for item in self._sync.inputs:
+            await self._send(item, force)
+        self.async_write_ha_state()
+
+    async def _send(self, item: InputSync, force: bool) -> None:
+        """Send one value if it is usable (and changed, unless forced)."""
+        if not self._attr_is_on or item.uuid is None:
+            return
+        value = convert(item.kind, self.hass.states.get(item.entity_id))
+        if value is None or (not force and value == item.last_sent):
+            return
+        data = self._entry.data
+        async with self._lock:
+            try:
+                await send_value(
+                    async_get_clientsession(self.hass), data[CONF_HOST], data[CONF_PORT],
+                    data[CONF_USERNAME], data[CONF_PASSWORD], item.uuid, format_value(value),
+                    verify_ssl=data.get(CONF_VERIFY_SSL, True),
+                )
+            except (CannotConnect, InvalidAuth) as err:
+                if item.last_error != str(err):
+                    _LOGGER.warning("Sending %s to %s failed: %s", item.entity_id, item.title, err)
+                item.last_error = str(err)
+            else:
+                item.last_sent, item.last_error, item.last_ok = value, None, dt_util.utcnow()
+        self.async_write_ha_state()
