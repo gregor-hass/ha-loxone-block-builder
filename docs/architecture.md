@@ -106,7 +106,8 @@ the `PlaceCaption` list, categories `Category` inside `CategoryCaption`; `IoData
 the room and `Cr` the category; each block lists its status IDs in `SpStates`.
 Since 0.5.0-pre.8 only connector links count as wires (pre.7 also copied the room and
 category lists), status IDs get new IDs like everything else, and the copies are placed
-below the originals (`Py`/`Py2`). `tests/test_generator_real_shape.py` covers this layout.
+below the lowest object on the template's page (`Py`/`Py2`, since 0.6.0-pre.4; before, just below
+the originals, where they could overlap other objects). `tests/test_generator_real_shape.py` covers this layout.
 
 Virtual inputs (direction chosen by the owner: values only, no app controls): Loxone
 Config 17 keeps a virtual input in the Periphery tree (`VirtualInCaption`); on the page an

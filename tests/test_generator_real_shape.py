@@ -249,3 +249,15 @@ def test_values_mode_places_references_in_input_order() -> None:
     for ref in (vc, cp):
         assert int(ref.get("Py2")) - int(ref.get("Py")) == 192
         assert int(block.get("Px")) - int(ref.get("Px2")) == 960
+
+
+def test_new_objects_go_below_everything_on_the_page() -> None:
+    result = _run_values()
+    _, xml = check_archive("sps_new.zip", result.archive)
+    root = ET.fromstring(xml)
+    page = next(p for p in root.iter("C") if any(c.get("Title") == "Wallbox HA" for c in p))
+    new = [c for c in page if (c.get("Title") or "").startswith("Wallbox HA")]
+    old = [c for c in page if c not in new and c.get("Py2")]
+    assert new and old
+    lowest = max(int(c.get("Py2")) for c in old)
+    assert all(int(c.get("Py")) > lowest for c in new)

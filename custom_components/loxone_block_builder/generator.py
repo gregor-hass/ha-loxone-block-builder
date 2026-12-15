@@ -81,17 +81,30 @@ def _wired(root: ET.Element, block: ET.Element) -> list[ET.Element]:
     return wired_objects(root, block)
 
 
-def _below(objects: list[ET.Element]) -> int:
-    """How far to move copies down so they sit just below the originals' area."""
-    tops, bottoms = [], []
-    for obj in objects:
-        try:
-            tops.append(int(obj.get("Py", "")))
-            bottoms.append(int(obj.get("Py2", "")))
-        except ValueError:
-            continue
+def _page_of(root: ET.Element, obj: ET.Element) -> ET.Element | None:
+    """The element that holds obj (its page in Loxone Config), if any."""
+    return next((parent for parent in root.iter() if obj in list(parent)), None)
+
+
+def _below(objects: list[ET.Element], page: ET.Element | None = None) -> int:
+    """How far to move copies down so they sit below everything on their page."""
+
+    def box(items) -> tuple[list[int], list[int]]:
+        tops, bottoms = [], []
+        for obj in items:
+            try:
+                top, bottom = int(obj.get("Py", "")), int(obj.get("Py2", ""))
+            except ValueError:
+                continue
+            tops.append(top)
+            bottoms.append(bottom)
+        return tops, bottoms
+
+    tops, bottoms = box(objects)
     if not tops:
         return 0
+    if page is not None:
+        bottoms += box(c for c in page.iter("C") if c is not page)[1]
     return max(bottoms) - min(tops) + 480  # 480 = some space between the groups
 
 
@@ -188,7 +201,7 @@ def add_block(
             for state in (el.get("SpStates") or "").split(","):
                 if UUID_RE.match(state):
                     mapping.setdefault(state, new_uuid())
-    offset = _below(originals)
+    offset = _below(originals, _page_of(root, template))
     swap = {}
     if template_room and room_uuid:
         swap[template_room] = room_uuid
@@ -231,8 +244,8 @@ def add_block(
 
     if offset:
         result.warnings.append(
-            "The copies are placed below the original block on the same page in Loxone "
-            "Config; move them where you want them."
+            "The new objects are placed below the lowest object on the template's page "
+            "in Loxone Config; move them where you want them."
         )
     if template_room and not room_uuid:
         result.warnings.append("The room is new; the copy keeps the template's room for now.")
