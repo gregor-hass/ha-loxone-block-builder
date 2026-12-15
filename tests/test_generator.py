@@ -14,13 +14,13 @@ from .test_program import XML, _archive
 ROOM_OLD = "aaaaaaaa-0000-0001-ffffffffffffffff"
 ROOM_NEW = "bbbbbbbb-0000-0001-ffffffffffffffff"
 PROGRAM = XML.replace(
-    b'<C Type="Wallbox2" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">',
-    b'<C Type="Wallbox2" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">\n'
+    b'<C Type="Wallbox2" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">',
+    b'<C Type="Wallbox2" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">\n'
     b'        <IoData Pr="' + ROOM_OLD.encode() + b'"/>',
 ).replace(
-    b'<C Type="User"',
+    b'<C Type="User" V="179"',
     b'<C Type="Room" Title="Carport" U="' + ROOM_OLD.encode() + b'"/>\n'
-    b'    <C Type="Room" Title="Garage" U="' + ROOM_NEW.encode() + b'"/>\n    <C Type="User"',
+    b'    <C Type="Room" Title="Garage" U="' + ROOM_NEW.encode() + b'"/>\n    <C Type="User" V="179"',
 )
 
 

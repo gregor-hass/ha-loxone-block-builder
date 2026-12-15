@@ -21,20 +21,19 @@ from custom_components.loxone_block_builder.program import (
 )
 
 XML = b"""<?xml version="1.0" encoding="utf-8"?>
-<C Type="LoxLIVE" Title="Test">
-  <C Type="Document" Date="2026-01-01 00:00:00" DateS="1" NumO="5" U="00000000-0000-0001-ffffffffffffffff">
-    <Program V="179"/>
-    <C Type="Page" Title="Carport" U="00000000-0000-0002-ffffffffffffffff">
-      <C Type="VirtualIn" Title="Wallbox_Cp" U="00000000-0000-0003-ffffffffffffffff">
+<C Type="LoxLIVE" V="179" Title="Test">
+  <C Type="Document" V="17030000" Date="2026-01-01 00:00:00" DateS="1" NumO="5" U="00000000-0000-0001-ffffffffffffffff">
+    <C Type="Page" V="179" Title="Carport" U="00000000-0000-0002-ffffffffffffffff">
+      <C Type="VirtualIn" V="179" Title="Wallbox_Cp" U="00000000-0000-0003-ffffffffffffffff">
         <Co K="AQ" U="00000000-0000-0004-ffffffffffffffff"/>
       </C>
-      <C Type="Wallbox2" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">
+      <C Type="Wallbox2" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">
         <Co K="Cp" U="00000000-0000-0006-ffffffffffffffff">
           <In Input="00000000-0000-0004-ffffffffffffffff"/>
         </Co>
       </C>
     </C>
-    <C Type="User" Title="admin" Password="hunter2" U="00000000-0000-0007-ffffffffffffffff"/>
+    <C Type="User" V="179" Title="admin" Password="hunter2" U="00000000-0000-0007-ffffffffffffffff"/>
   </C>
 </C>"""
 
@@ -123,3 +122,10 @@ def test_template_has_no_secrets() -> None:
 def test_cut_zip_is_called_incomplete() -> None:
     result, _ = check_archive("sps_1.zip", _archive()[:100])
     assert "damaged or incomplete ZIP" in result.problems[0]
+
+
+def test_unknown_format_is_a_warning() -> None:
+    result, xml = check_archive("sps_1.LoxCC", encode_loxcc(XML.replace(b'V="179"', b'V="999"')))
+    assert result.ok and xml is not None
+    assert result.format == "999" and result.config_version == "17030000"
+    assert "999 has not been tested" in result.warnings[0]

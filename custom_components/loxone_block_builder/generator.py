@@ -252,6 +252,7 @@ def generate(
         )
     except ProgramError as err:
         return GenerateResult(problems=[str(err)])
+    result.warnings = original_check.warnings + result.warnings
     verify_xml(xml, new_xml, result)
     if result.problems:
         return result

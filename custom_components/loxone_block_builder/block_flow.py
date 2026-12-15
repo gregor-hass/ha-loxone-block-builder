@@ -324,7 +324,8 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         if check.ok:
             done.append(
                 f"✅ Read the current program `{name}` from the Miniserver "
-                f"({check.size:,} bytes, format {check.format}, {check.objects:,} objects)."
+                f"({check.size:,} bytes, format {check.format or '?'}, Config version "
+                f"{check.config_version or '?'}, {check.objects:,} objects)."
             )
         else:
             done.append(f"❌ Read `{name}` from the Miniserver, but it failed a check:")

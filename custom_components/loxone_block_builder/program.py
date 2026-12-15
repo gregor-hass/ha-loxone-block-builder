@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import re
 import struct
+from collections import Counter
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -26,8 +27,9 @@ import zlib
 MAX_SIZE = 64 * 1024 * 1024
 LOXCC_MAGIC = 0xAABBCCEE
 REQUIRED_MEMBERS = {"LoxAPP3.json", "permissions.bin", "Emergency.LoxCC", "Music.json"}
-# Program/@V values seen with Loxone Config 17.1 to 17.3.
-KNOWN_FORMATS = ("175", "178", "179")
+# Object format (the V attribute every <C> object carries) seen with Loxone Config 17.
+# An unknown one is a warning: the file is still made for review in Loxone Config.
+KNOWN_FORMATS = ("174", "175", "178", "179")
 
 
 class ProgramError(Exception):
@@ -134,9 +136,11 @@ class ProgramCheck:
     size: int
     member: str = ""
     format: str = ""
+    config_version: str = ""
     objects: int = 0
     checks: dict[str, bool] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -207,12 +211,21 @@ def _check_xml(result: ProgramCheck, xml: bytes, check) -> tuple[ProgramCheck, b
     except ET.ParseError as err:
         check("xml_wellformed", False, f"Program XML is not well-formed: {err}")
         return result, xml
-    program = root if root.tag == "Program" else root.find(".//Program")
-    result.format = (program.get("V") if program is not None else "") or ""
-    check("format_known", result.format in KNOWN_FORMATS,
-          f"Program format {result.format or '?'} is not one this tool knows")
     document = next((c for c in root.iter("C") if c.get("Type") == "Document"), None)
     check("document", document is not None, "Program has no Document object")
+    if document is not None:
+        result.config_version = document.get("V", "")
+    # Every object carries the format as V; the Document carries the Config version.
+    formats = Counter(
+        c.get("V") for c in root.iter("C") if c.get("V") and c.get("Type") != "Document"
+    )
+    result.format = formats.most_common(1)[0][0] if formats else ""
+    result.checks["format_known"] = result.format in KNOWN_FORMATS
+    if result.format not in KNOWN_FORMATS:
+        result.warnings.append(
+            f"Program format {result.format or '?'} has not been tested with this tool yet. "
+            "Check the generated file carefully in Loxone Config."
+        )
     result.objects = sum(1 for _ in root.iter("C"))
     return result, xml
 

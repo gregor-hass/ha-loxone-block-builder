@@ -90,6 +90,10 @@ what was done (✅/⚠️/❌ per step), states that nothing was written to the 
 what Finish saves. Every page ends with the integration version from a placeholder; if
 it is missing, the app is showing translations it loaded before an update.
 
+Program format: every `<C>` object carries `V` (the object format, e.g. 174–179); the
+Document object's `V` is the Loxone Config version. An untested format is a warning while
+the tool only offers downloads; the upload step will require a tested format.
+
 Not known yet, to verify with Loxone Config on the downloaded file: whether copied
 virtual inputs need new names/addresses for the Loxone app, whether objects need new
 page positions, and whether the Miniserver rebuilds LoxAPP3.json itself.
