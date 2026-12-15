@@ -261,6 +261,34 @@ def backup(folder: Path, name: str, raw: bytes, xml: bytes) -> dict[str, str]:
             "sha256": meta["sha256"]}
 
 
+def _links(obj: ET.Element) -> tuple[set[str], set[str]]:
+    """(output connector IDs, IDs its inputs read from) of one object's own connectors."""
+    outs, ins = set(), set()
+    for co in obj.findall("Co"):
+        if co.get("U"):
+            outs.add(co.get("U"))
+        ins.update(i.get("Input") for i in co.findall("In") if i.get("Input"))
+    return outs, ins
+
+
+def wired_objects(root: ET.Element, block: ET.Element) -> list[ET.Element]:
+    """Objects joined to the block by a connector link, in either direction.
+
+    A wire is an <In Input="..."> inside one object's <Co> that names another object's
+    <Co>. A reference to a room, category or page (an object attribute, or an object
+    inside a list such as the room list) is not a wire.
+    """
+    block_outs, block_ins = _links(block)
+    wired = []
+    for c in root.iter("C"):
+        if c is block:
+            continue
+        outs, ins = _links(c)
+        if outs & block_ins or ins & block_outs:
+            wired.append(c)
+    return wired
+
+
 # Attribute names that may hold secrets; dropped from any extracted template.
 _SECRET_ATTRS = re.compile(r"(pass|pwd|secret|token|key|auth|user|login|cred)", re.I)
 
@@ -289,18 +317,7 @@ def extract_template(xml: bytes, control_type: str, title: str | None = None) ->
     if not blocks:
         return {"found": False, "types_seen": sorted({c.get("Type") for c in root.iter("C")})[:300]}
     block = blocks[0]
-    block_ids = {el.get("U") for el in block.iter() if el.get("U")}
-    block_values = {v for el in block.iter() for v in el.attrib.values()}
-    wired = []
-    for c in root.iter("C"):
-        if c is block or any(el is block for el in c.iter()):
-            continue  # skip the block and the pages/folders that contain it
-        # Wired = linked through connectors (child elements). A reference to the
-        # object itself (a room, a category, a page) is not a wire.
-        connector_ids = {el.get("U") for el in c.iter() if el is not c and el.get("U")}
-        values = {v for el in c.iter() for v in el.attrib.values()}
-        if values & block_ids or block_values & connector_ids:
-            wired.append(c)
+    wired = wired_objects(root, block)
     page = parents.get(block)
     return {
         "found": True,

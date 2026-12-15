@@ -99,6 +99,15 @@ a `<C Type="Wallbox">` object in the program (as in the smartmacherei block tabl
 block type therefore has a `control_type` and a `program_type`. The template is found by
 the control's UUID first, then by `program_type`.
 
+Confirmed on a real program (0.5.0-pre.7 run, read-only): a block input is wired as
+`<Co K="power"><In Input="<output Co U of the source>"/></Co>`; the Wallbox's virtual
+inputs are `PushButton` (Q) and `PushDimmer` (AQ) objects; rooms are `Place` objects inside
+the `PlaceCaption` list, categories `Category` inside `CategoryCaption`; `IoData Pr` is
+the room and `Cr` the category; each block lists its status IDs in `SpStates`.
+Since 0.5.0-pre.8 only connector links count as wires (pre.7 also copied the room and
+category lists), status IDs get new IDs like everything else, and the copies are placed
+below the originals (`Py`/`Py2`). `tests/test_generator_real_shape.py` covers this layout.
+
 Not known yet, to verify with Loxone Config on the downloaded file: whether copied
 virtual inputs need new names/addresses for the Loxone app, whether objects need new
 page positions, and whether the Miniserver rebuilds LoxAPP3.json itself.

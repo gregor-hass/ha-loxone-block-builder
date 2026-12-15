@@ -1,0 +1,92 @@
+"""Generator on a program shaped like a real Loxone Config 17 program.
+
+Made-up IDs; the layout follows a real program: the block's inputs read the outputs
+of virtual inputs through <Co><In Input=.../></Co>, rooms and categories live in
+PlaceCaption/CategoryCaption lists, blocks carry SpStates and page positions.
+"""
+
+from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+
+from custom_components.loxone_block_builder.generator import generate, identities
+from custom_components.loxone_block_builder.program import check_archive
+
+from .test_program import _archive
+
+
+def u(n: int) -> str:
+    return f"aaaaaaaa-0000-{n:04x}-ffffffffffffffff"
+
+
+ROOM_CARPORT, ROOM_GARAGE, CAT_ENERGY = u(0x10), u(0x11), u(0x20)
+XML = f"""<?xml version="1.0" encoding="utf-8"?>
+<C Type="LoxLIVE" V="179" Title="Test">
+ <C Type="Document" V="17040000" Date="2026-01-01 00:00:00" DateS="1" NumO="9" U="{u(1)}">
+  <C Type="CategoryCaption" V="179" U="{u(2)}" Title="Kategorien">
+   <C Type="Category" V="179" U="{CAT_ENERGY}" Title="Energie" RGR="{u(0x21)}"/>
+  </C>
+  <C Type="PlaceCaption" V="179" U="{u(3)}" Title="Räume">
+   <nd u="{u(0x30)}" t="1" ctrlUuid="{ROOM_CARPORT}"/>
+   <C Type="Place" V="179" U="{ROOM_CARPORT}" Title="Carport" RGR="{u(0x12)}"/>
+   <C Type="Place" V="179" U="{ROOM_GARAGE}" Title="Garage" RGR="{u(0x13)}"/>
+  </C>
+  <C Type="Page" V="179" U="{u(4)}" Title="Carport">
+   <C Type="Wallbox" V="179" U="{u(0x40)}" Title="Wallbox" Px="9504" Py="3552" Px2="12192" Py2="5592" SpStates="{u(0x41)},{u(0x42)}">
+    <Co K="allow" Inv="true" U="{u(0x43)}"/>
+    <Co K="connected" Nc="1" U="{u(0x44)}"><In Input="{u(0x52)}"/></Co>
+    <Co K="power" Nc="1" U="{u(0x45)}"><In Input="{u(0x62)}"/></Co>
+    <Co K="outPower" U="{u(0x46)}"/>
+    <IoData Visu="true" Cr="{CAT_ENERGY}" Pr="{ROOM_CARPORT}" UseInFav="true"/>
+   </C>
+   <C Type="PushButton" V="179" U="{u(0x50)}" Title="Wallbox_Vc" Px="4416" Py="4896" Px2="7104" Py2="6168" SpStates="{u(0x51)}">
+    <Co K="InputTrigger" U="{u(0x53)}"/>
+    <Co K="Q" U="{u(0x52)}"/>
+    <IoData Visu="true" Cr="{CAT_ENERGY}" Pr="{ROOM_CARPORT}"/>
+   </C>
+   <C Type="PushDimmer" V="179" U="{u(0x60)}" Title="Wallbox_Cp" Px="4512" Py="8352" Px2="7200" Py2="9432" SpStates="{u(0x61)}">
+    <Co K="Max" Def="11" U="{u(0x63)}"/>
+    <Co K="AQ" U="{u(0x62)}"/>
+    <IoData Visu="true" Cr="{CAT_ENERGY}" Pr="{ROOM_CARPORT}"/>
+   </C>
+  </C>
+ </C>
+</C>""".encode()
+
+
+def _run():
+    return generate(
+        _archive(XML), control_type="Wallbox", template_uuid=u(0x40),
+        template_room=ROOM_CARPORT, template_cat=CAT_ENERGY, name="Wallbox HA",
+        room_uuid=ROOM_GARAGE, cat_uuid=CAT_ENERGY,
+    )
+
+
+def test_copies_block_and_its_inputs_only() -> None:
+    result = _run()
+    assert result.ok, result.problems
+    assert result.added == [
+        "Wallbox: Wallbox HA", "PushButton: Wallbox HA_Vc", "PushDimmer: Wallbox HA_Cp",
+    ]
+
+
+def test_copy_is_wired_has_own_ids_and_sits_below() -> None:
+    result = _run()
+    _, xml = check_archive("sps_new.zip", result.archive)
+    root = ET.fromstring(xml)
+    assert max(identities(root).values()) == 1  # also status IDs (SpStates)
+    by_title = {c.get("Title"): c for c in root.iter("C")}
+    block, vc, cp = by_title["Wallbox HA"], by_title["Wallbox HA_Vc"], by_title["Wallbox HA_Cp"]
+    # Inputs read the copied virtual inputs, not the originals.
+    assert block.find("Co[@K='connected']/In").get("Input") == vc.find("Co[@K='Q']").get("U")
+    assert block.find("Co[@K='power']/In").get("Input") == cp.find("Co[@K='AQ']").get("U")
+    assert block.get("SpStates") != by_title["Wallbox"].get("SpStates")
+    # New room, same category; the original keeps its room.
+    assert block.find("IoData").get("Pr") == ROOM_GARAGE
+    assert block.find("IoData").get("Cr") == CAT_ENERGY
+    assert by_title["Wallbox"].find("IoData").get("Pr") == ROOM_CARPORT
+    # Placed below the originals (which span 3552..9432), same horizontal position.
+    assert int(block.get("Py")) > 9432 and block.get("Px") == "9504"
+    # Room and category lists are untouched: still one of each.
+    assert sum(1 for c in root.iter("C") if c.get("Type") == "PlaceCaption") == 1
+    assert sum(1 for c in root.iter("C") if c.get("Type") == "CategoryCaption") == 1

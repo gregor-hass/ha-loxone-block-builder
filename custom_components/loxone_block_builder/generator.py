@@ -20,7 +20,14 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 
-from .program import ProgramError, check_archive, decode_loxcc, encode_loxcc, is_loxcc
+from .program import (
+    ProgramError,
+    check_archive,
+    decode_loxcc,
+    encode_loxcc,
+    is_loxcc,
+    wired_objects,
+)
 
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{16}$")
 
@@ -49,26 +56,33 @@ class GenerateResult:
 
 
 def identities(root: ET.Element) -> Counter:
-    """How often each UUID-valued U occurs (connectors and objects)."""
-    return Counter(
-        el.get("U").lower() for el in root.iter() if el.get("U") and UUID_RE.match(el.get("U"))
-    )
+    """How often each ID occurs: objects and connectors (U) and status values (SpStates)."""
+    ids = Counter()
+    for el in root.iter():
+        if (u := el.get("U")) and UUID_RE.match(u):
+            ids[u.lower()] += 1
+        for state in (el.get("SpStates") or "").split(","):
+            if UUID_RE.match(state):
+                ids[state.lower()] += 1
+    return ids
 
 
 def _wired(root: ET.Element, block: ET.Element) -> list[ET.Element]:
-    block_ids = {el.get("U") for el in block.iter() if el.get("U")}
-    block_values = {v for el in block.iter() for v in el.attrib.values()}
-    result = []
-    for c in root.iter("C"):
-        if c is block or any(el is block for el in c.iter()):
+    return wired_objects(root, block)
+
+
+def _below(objects: list[ET.Element]) -> int:
+    """How far to move copies down so they sit just below the originals' area."""
+    tops, bottoms = [], []
+    for obj in objects:
+        try:
+            tops.append(int(obj.get("Py", "")))
+            bottoms.append(int(obj.get("Py2", "")))
+        except ValueError:
             continue
-        # Wired = linked through connectors (child elements). A reference to the
-        # object itself (a room, a category, a page) is not a wire.
-        connector_ids = {el.get("U") for el in c.iter() if el is not c and el.get("U")}
-        values = {v for el in c.iter() for v in el.attrib.values()}
-        if values & block_ids or block_values & connector_ids:
-            result.append(c)
-    return result
+    if not tops:
+        return 0
+    return max(bottoms) - min(tops) + 480  # 480 = some space between the groups
 
 
 _TAG = re.compile(rb"<(/?)C\b[^>]*?(/?)>", re.S)
@@ -148,6 +162,11 @@ def add_block(
             u = el.get("U")
             if u and UUID_RE.match(u):
                 mapping.setdefault(u, new_uuid())
+            # The IDs of a block's status values (shown in the app) belong to it too.
+            for state in (el.get("SpStates") or "").split(","):
+                if UUID_RE.match(state):
+                    mapping.setdefault(state, new_uuid())
+    offset = _below(originals)
     swap = {}
     if template_room and room_uuid:
         swap[template_room] = room_uuid
@@ -163,6 +182,13 @@ def add_block(
                     el.set(attr, mapping[value])
                 elif value in swap:
                     el.set(attr, swap[value])
+                elif "," in value:
+                    parts = value.split(",")
+                    if any(part in mapping for part in parts):
+                        el.set(attr, ",".join(mapping.get(part, part) for part in parts))
+        for attr in ("Py", "Py2"):
+            if (value := clone.get(attr)) and value.lstrip("-").isdigit():
+                clone.set(attr, str(int(value) + offset))
         title = clone.get("Title") or ""
         if original is template:
             clone.set("Title", name)
@@ -175,6 +201,11 @@ def add_block(
         insertions.append((end_pos, b"\n" + ET.tostring(clone, encoding="utf-8", xml_declaration=False)))
         result.added.append(f"{clone.get('Type')}: {clone.get('Title')}")
 
+    if offset:
+        result.warnings.append(
+            "The copies are placed below the original block on the same page in Loxone "
+            "Config; move them where you want them."
+        )
     if template_room and not room_uuid:
         result.warnings.append("The room is new; the copy keeps the template's room for now.")
     # Insert from the end so earlier positions stay valid; the rest stays byte for byte.
@@ -210,7 +241,7 @@ def verify_xml(original: bytes, changed: bytes, result: GenerateResult) -> None:
     # unless it was already unresolved in the original (room/category ids etc. live
     # in other files).
     def unresolved(root: ET.Element) -> set[str]:
-        owned = {el.get("U").lower() for el in root.iter() if el.get("U")}
+        owned = {el.get("U").lower() for el in root.iter() if el.get("U")} | set(identities(root))
         return {
             v.lower() for el in root.iter() for k, v in el.attrib.items()
             if k != "U" and UUID_RE.match(v) and v.lower() not in owned
