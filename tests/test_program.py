@@ -27,7 +27,7 @@ XML = b"""<?xml version="1.0" encoding="utf-8"?>
       <C Type="VirtualIn" V="179" Title="Wallbox_Cp" U="00000000-0000-0003-ffffffffffffffff">
         <Co K="AQ" U="00000000-0000-0004-ffffffffffffffff"/>
       </C>
-      <C Type="Wallbox2" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">
+      <C Type="Wallbox" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">
         <Co K="Cp" U="00000000-0000-0006-ffffffffffffffff">
           <In Input="00000000-0000-0004-ffffffffffffffff"/>
         </Co>
@@ -112,7 +112,7 @@ def test_backup(tmp_path) -> None:
 
 
 def test_template_has_no_secrets() -> None:
-    template = extract_template(XML, "Wallbox2")
+    template = extract_template(XML, "Wallbox")
     assert template["found"]
     assert 'Title="Wallbox"' in template["block"]
     assert len(template["wired_objects"]) == 1 and "Wallbox_Cp" in template["wired_objects"][0]

@@ -154,7 +154,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert report.startswith("## ✅ Changed program ready")
     assert "✅ Read the current program `sps_1.zip`" in report
     assert "No backup made" in report
-    assert "Wallbox2: Wallbox HA" in report and "/api/loxone_block_builder/download/" in report
+    assert "Wallbox: Wallbox HA" in report and "/api/loxone_block_builder/download/" in report
     assert "Nothing was written to the Miniserver" in report
     assert "save **Wallbox HA** as a draft" in report
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})

@@ -367,7 +367,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         result = await self.hass.async_add_executor_job(
             lambda: generate(
                 raw,
-                control_type=definition.control_type,
+                control_type=definition.program_type,
                 template_uuid=template[0],
                 template_room=template[1].get("room"),
                 template_cat=template[1].get("cat"),

@@ -121,13 +121,20 @@ def add_block(
     """Return new program XML with a copy of the template block added."""
     result = GenerateResult()
     root = ET.fromstring(xml)
-    templates = [c for c in root.iter("C") if c.get("Type") == control_type]
+    # The block the Loxone app shows has the same ID in the program; use it if present.
+    by_id = [c for c in root.iter("C") if template_uuid and c.get("U") == template_uuid]
+    templates = by_id or [c for c in root.iter("C") if c.get("Type") == control_type]
     if not templates:
         raise ProgramError(
             f"No {control_type} block in the program to copy. Build one by hand in Loxone "
             "Config first; it is used as the template."
         )
-    template = next((c for c in templates if c.get("U") == template_uuid), templates[0])
+    template = templates[0]
+    if by_id and template.get("Type") != control_type:
+        result.warnings.append(
+            f"The template found by its ID is of type {template.get('Type')}, "
+            f"expected {control_type}."
+        )
     if any(c.get("Title") == name for c in root.iter("C")):
         raise ProgramError(f"An object named {name!r} already exists in the program")
     template_title = template.get("Title") or ""

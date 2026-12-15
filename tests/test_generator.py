@@ -14,8 +14,8 @@ from .test_program import XML, _archive
 ROOM_OLD = "aaaaaaaa-0000-0001-ffffffffffffffff"
 ROOM_NEW = "bbbbbbbb-0000-0001-ffffffffffffffff"
 PROGRAM = XML.replace(
-    b'<C Type="Wallbox2" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">',
-    b'<C Type="Wallbox2" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">\n'
+    b'<C Type="Wallbox" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">',
+    b'<C Type="Wallbox" V="179" Title="Wallbox" U="00000000-0000-0005-ffffffffffffffff">\n'
     b'        <IoData Pr="' + ROOM_OLD.encode() + b'"/>',
 ).replace(
     b'<C Type="User" V="179"',
@@ -25,7 +25,7 @@ PROGRAM = XML.replace(
 
 
 def _run(**kw):
-    args = dict(control_type="Wallbox2", template_room=ROOM_OLD, template_cat=None,
+    args = dict(control_type="Wallbox", template_room=ROOM_OLD, template_cat=None,
                 name="Wallbox testing", room_uuid=ROOM_NEW, cat_uuid=None)
     args.update(kw)
     return generate(_archive(PROGRAM), **args)
@@ -34,7 +34,7 @@ def _run(**kw):
 def test_generate_adds_copies() -> None:
     result = _run()
     assert result.ok, result.problems
-    assert result.added == ["Wallbox2: Wallbox testing", "VirtualIn: Wallbox testing_Cp"]
+    assert result.added == ["Wallbox: Wallbox testing", "VirtualIn: Wallbox testing_Cp"]
     check, xml = check_archive("sps_new.zip", result.archive)
     assert check.ok, check.problems
     root = ET.fromstring(xml)
@@ -79,9 +79,21 @@ def test_refuses_existing_name() -> None:
 def test_generate_from_plain_loxcc() -> None:
     """A plain LoxCC program gives the .Loxone file, no package, and says so."""
     result = generate(
-        encode_loxcc(PROGRAM), control_type="Wallbox2", template_room=ROOM_OLD,
+        encode_loxcc(PROGRAM), control_type="Wallbox", template_room=ROOM_OLD,
         template_cat=None, name="Wallbox testing", room_uuid=ROOM_NEW, cat_uuid=None,
     )
     assert result.ok, result.problems
     assert result.archive is None and result.project
     assert any("plain LoxCC" in w for w in result.warnings)
+
+
+def test_template_found_by_id() -> None:
+    """The ID from the Loxone app picks the template, even with another type name."""
+    program = PROGRAM.replace(b'Type="Wallbox" V="179"', b'Type="WallboxX" V="179"')
+    result = generate(
+        _archive(program), control_type="Wallbox",
+        template_uuid="00000000-0000-0005-ffffffffffffffff", template_room=ROOM_OLD,
+        template_cat=None, name="Wallbox testing", room_uuid=ROOM_NEW, cat_uuid=None,
+    )
+    assert result.ok, result.problems
+    assert any("WallboxX" in w for w in result.warnings)

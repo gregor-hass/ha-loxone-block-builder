@@ -94,6 +94,11 @@ Program format: every `<C>` object carries `V` (the object format, e.g. 174–17
 Document object's `V` is the Loxone Config version. An untested format is a warning while
 the tool only offers downloads; the upload step will require a tested format.
 
+Type names differ between the app and the program: the Loxone app's `Wallbox2` control is
+a `<C Type="Wallbox">` object in the program (as in the smartmacherei block table). Each
+block type therefore has a `control_type` and a `program_type`. The template is found by
+the control's UUID first, then by `program_type`.
+
 Not known yet, to verify with Loxone Config on the downloaded file: whether copied
 virtual inputs need new names/addresses for the Loxone app, whether objects need new
 page positions, and whether the Miniserver rebuilds LoxAPP3.json itself.

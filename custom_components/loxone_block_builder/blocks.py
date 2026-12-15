@@ -55,7 +55,8 @@ class BlockDefinition:
 
     key: str
     label: str
-    control_type: str  # type name in the structure file
+    control_type: str  # type name in the structure file (what the Loxone app uses)
+    program_type: str  # type name of the block object in the program file
     inputs: tuple[BlockInput, ...] = field(default_factory=tuple)
 
 
@@ -63,6 +64,7 @@ WALLBOX = BlockDefinition(
     key="wallbox",
     label="Wallbox",
     control_type="Wallbox2",
+    program_type="Wallbox",
     inputs=(
         BlockInput("vc", "Vc", "Vehicle connected", "binary", required=True),
         BlockInput("cac", "Cac", "Charging active", "binary"),
