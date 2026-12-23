@@ -6,7 +6,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.7.0-pre.1.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.0-pre.2.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive) that you apply with Loxone
@@ -51,18 +51,23 @@ You now have a device called **Loxone Block Builder** with the three sensors.
    when generating failed. Edit it later with the block's **⋮ → Reconfigure**.
 
 Each input you map becomes a **virtual input** in Loxone (hidden in the Loxone app),
-connected to the new block. The program needs one digital and one analog virtual input
-as patterns: create them once in Loxone Config (any name). For the digital one a switch
-type is preferred, then names starting with "vi ".
+connected to the new block through an input reference to its left.
 
-A block type can only be generated if the program already has one block of that type
-built by hand in Loxone Config; it is used as the template.
+**No hand-built block needed** for programs saved with Loxone Config 17 (object format
+179): the Wallbox and its virtual inputs are built from blueprints that come with the
+integration. The block goes on the page named like its room (else the page of an
+existing Wallbox, else the first page), below everything already there.
+
+For other program formats it falls back to copying: the program then needs one Wallbox
+built by hand in Loxone Config (the template), plus one digital and one analog virtual
+input as patterns (any name; for the digital one a switch type is preferred, then names
+starting with "vi "). The result page says which way was used.
 
 ### Texts missing, a page blank, or field names like `backup_first`?
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.0-pre.1*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.0-pre.2*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend

@@ -7,6 +7,7 @@ PlaceCaption/CategoryCaption lists, blocks carry SpStates and page positions.
 
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 
 from custom_components.loxone_block_builder.generator import ValueInput, generate, identities
@@ -209,8 +210,14 @@ def test_values_mode_wiring() -> None:
     assert objs[("Wallbox", "Wallbox")].find("Co[@K='connected']/In") is not None
 
 
+def old_format(xml: bytes) -> bytes:
+    """The same program in object format 178, which has no built-in blueprint."""
+    return xml.replace(b'V="179"', b'V="178"')
+
+
 def test_values_mode_needs_a_pattern() -> None:
-    result = _run_values(xml=VI_XML)  # only a digital virtual input in this program
+    # Copy fallback (no blueprint for format 178): only a digital virtual input here.
+    result = _run_values(xml=old_format(VI_XML))
     assert not result.ok
     assert "No analog virtual input" in result.problems[0]
 
@@ -261,3 +268,62 @@ def test_new_objects_go_below_everything_on_the_page() -> None:
     assert new and old
     lowest = max(int(c.get("Py2")) for c in old)
     assert all(int(c.get("Py")) > lowest for c in new)
+
+
+def test_copy_fallback_for_other_formats() -> None:
+    result = _run_values(xml=old_format(PATTERNS))
+    assert result.ok, result.problems
+    assert "Wallbox: Wallbox HA" in result.added
+    assert any("template's page" in w for w in result.warnings)
+    assert not any("blueprint" in w for w in result.warnings)
+
+
+# A program without any Wallbox: the blueprint needs no hand-built block.
+NO_WALLBOX = re.sub(rb'<C Type="Wallbox".*?</C>', b"", VI_XML, count=1, flags=re.S)
+
+
+def test_blueprint_without_any_wallbox() -> None:
+    assert b'Type="Wallbox"' not in NO_WALLBOX
+    result = generate(
+        _archive(NO_WALLBOX), control_type="Wallbox", template_uuid=None,
+        template_room=None, template_cat=None, name="Wallbox HA",
+        room_uuid=ROOM_CARPORT, cat_uuid=CAT_ENERGY, value_inputs=VALUES,
+    )
+    assert result.ok, result.problems
+    assert any("built-in Wallbox blueprint" in w and "'Carport'" in w for w in result.warnings)
+    _, xml = check_archive("sps_new.zip", result.archive)
+    root = ET.fromstring(xml)
+    assert max(identities(root).values()) == 1  # every ID new and unique
+    assert b"0b1e0000-" not in xml  # no blueprint placeholder left
+    (block,) = [c for c in root.iter("C") if c.get("Type") == "Wallbox"]
+    assert block.get("Title") == "Wallbox HA" and len(block.findall("Co")) == 62
+    assert len(block.get("SpStates").split(",")) == 15
+    io = block.find("IoData")
+    assert io.get("Pr") == ROOM_CARPORT and io.get("Cr") == CAT_ENERGY and io.get("UseInFav") is None
+    page = next(c for c in root.iter("C") if c.get("Type") == "Page")
+    assert block in list(page)
+    others = [c for c in page if c is not block and c.get("Py2") and c.get("Type") != "InputRef"]
+    assert all(int(block.get("Py")) > int(c.get("Py2")) for c in others)
+    caption = next(c for c in root.iter("C") if c.get("Type") == "VirtualInCaption")
+    vc = next(c for c in caption if c.get("Title") == "Wallbox HA Vc")
+    cp = next(c for c in caption if c.get("Title") == "Wallbox HA Cp")
+    assert vc.find("Display").get("Type") == "1" and vc.get("Analog") == "false"
+    assert cp.get("Analog") == "true" and cp.get("MaxVal") == "1000000000"
+    refs = {c.get("Title"): c for c in page if c.get("Type") == "InputRef"}
+    link = block.find("Co[@K='connected']/In").get("Input")
+    assert link == refs["Wallbox HA Vc"].find("Co[@K='AQ']").get("U")
+    assert int(refs["Wallbox HA Vc"].get("Px2")) < int(block.get("Px")) and int(refs["Wallbox HA Vc"].get("Px")) >= 0
+
+
+def test_blueprint_picks_the_page_named_like_the_room() -> None:
+    # A second page "Garage" (with one object) before the Carport page.
+    xml = VI_XML.replace(
+        f'<C Type="Page" V="179" U="{u(4)}" Title="Carport">'.encode(),
+        f'<C Type="Page" V="179" U="{u(6)}" Title="Garage">\n   <C Type="Memory" V="179" U="{u(7)}" Title="x" Px="0" Py="0" Px2="96" Py2="96"/>\n  </C>\n  '
+        f'<C Type="Page" V="179" U="{u(4)}" Title="Carport">'.encode(),
+    )
+    result = _run_values(xml=xml)  # room: Garage
+    assert result.ok, result.problems
+    _, out = check_archive("sps_new.zip", result.archive)
+    garage = next(c for c in ET.fromstring(out).iter("C") if c.get("Title") == "Garage" and c.get("Type") == "Page")
+    assert any(c.get("Title") == "Wallbox HA" for c in garage)

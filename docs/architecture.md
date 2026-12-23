@@ -181,3 +181,17 @@ control choice in the dialog (Home Assistant control: one mode set by logic, pow
 from an entity; Loxone control: mode names from the dialog, current mode to a named
 sensor).
 
+## Blueprints (since 0.7.0-pre.2)
+
+`blueprints.py`: the Wallbox block (62 connectors, 15 status IDs, modes, statistics
+groups, size 2688 x 2040, power 4.16-11 kW) and a digital and an analog virtual input, as
+Loxone Config 17 writes them (object format 179), taken from a hand-built block and
+cleaned (made-up placeholder IDs, unwired, no room, category or favourite). When the
+program's object format is in `blueprints.FORMATS` and the block is fed by value inputs,
+`add_block` builds the block from the blueprint (`_add_from_blueprint`): every ID new,
+title, room and category from the dialog, placed at x 4032 below the lowest object of the
+chosen page (named like the room, else the page of a block of that type, else the first
+page), new virtual inputs from the blueprints as last children of `VirtualInCaption`.
+Otherwise the copy of a hand-built block is used, as before. A new Loxone Config version
+needs a new blueprint (and its format added to `FORMATS`).
+

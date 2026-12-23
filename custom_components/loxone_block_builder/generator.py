@@ -1,10 +1,16 @@
-"""Generate a changed program: add a block by copying a hand-built one. Offline.
+"""Generate a changed program: add a block. Offline.
 
-Approach: the program already contains a block of the same type that was built in
-Loxone Config (the template). We copy that block and the objects wired to it
-(its virtual inputs), give every copied object a new UUID, rename them, move them
-to the draft's room and category, and re-stamp the Document. Nothing here talks to
-the Miniserver.
+Two ways, the first one preferred:
+
+- Blueprint: for a known object format (blueprints.FORMATS) the block and its virtual
+  inputs are built from the built-in blueprints (blueprints.py); no hand-built block
+  is needed.
+- Copy (fallback): the program contains a block of the same type built in Loxone
+  Config (the template). We copy it (and, without value inputs, the objects wired to
+  it), give every copied object a new UUID, rename it and move it to the draft's room
+  and category.
+
+Either way the Document is re-stamped. Nothing here talks to the Miniserver.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 
+from . import blueprints
 from .program import (
     ProgramError,
     check_archive,
@@ -164,6 +171,13 @@ def add_block(
     """
     result = GenerateResult()
     root = ET.fromstring(xml)
+    if value_inputs is not None and object_format(root) in blueprints.FORMATS:
+        blueprint = blueprints.block(control_type)
+        if blueprint is not None:
+            return _add_from_blueprint(
+                xml, root, blueprint, control_type=control_type, template_uuid=template_uuid,
+                name=name, room_uuid=room_uuid, cat_uuid=cat_uuid, value_inputs=value_inputs,
+            )
     # The block the Loxone app shows has the same ID in the program; use it if present.
     by_id = [c for c in root.iter("C") if template_uuid and c.get("U") == template_uuid]
     templates = by_id or [c for c in root.iter("C") if c.get("Type") == control_type]
@@ -296,9 +310,13 @@ def _feed_from_virtual_inputs(
     room: str | None,
     cat: str | None,
     result: GenerateResult,
+    patterns: dict[bool, tuple[ET.Element, int]] | None = None,
 ) -> list[tuple[int, bytes]]:
-    """Disconnect the copied block's inputs and feed the chosen ones from new
-    virtual inputs. Returns the text insertions for the new objects."""
+    """Disconnect the block's inputs and feed the chosen ones from new virtual inputs.
+
+    The new virtual inputs are modelled on patterns: given (blueprint, where to insert)
+    per kind, else a virtual input of the program. Returns the text insertions.
+    """
     for co in block.findall("Co"):
         for link in co.findall("In"):
             co.remove(link)
@@ -322,7 +340,10 @@ def _feed_from_virtual_inputs(
         connector = block.find(f"Co[@K='{value.connector}']")
         if connector is None:
             raise ProgramError(f"The {control_type} block has no input {value.connector!r}")
-        pattern = _vi_pattern(root, value.analog)
+        if patterns is not None:
+            pattern, vi_pos = patterns[value.analog]
+        else:
+            pattern, vi_pos = _vi_pattern(root, value.analog), None
         kind = "analog" if value.analog else "digital"
         if pattern is None:
             raise ProgramError(
@@ -400,13 +421,125 @@ def _feed_from_virtual_inputs(
         ET.SubElement(connector, "In", Input=ref_out.get("U"))
         connector.set("Nc", "1")
 
-        _, vi_end = _span(xml, pattern.get("U"))
-        insertions.append((vi_end, b"\n" + ET.tostring(vi, encoding="utf-8")))
+        if vi_pos is None:
+            _, vi_pos = _span(xml, pattern.get("U"))
+        insertions.append((vi_pos, b"\n" + ET.tostring(vi, encoding="utf-8")))
         insertions.append((-1, b"\n" + ET.tostring(ref, encoding="utf-8")))
         result.added.append(f"VirtualIn ({kind}): {title}")
         result.added.append(f"InputRef: {title}")
         titles.add(title)
     return insertions
+
+
+def object_format(root: ET.Element) -> str | None:
+    """The program's object format: the most common V of its objects (not the Document)."""
+    versions = Counter(c.get("V") for c in root.iter("C") if c.get("Type") != "Document" and c.get("V"))
+    return versions.most_common(1)[0][0] if versions else None
+
+
+def _inner_end(xml: bytes, object_uuid: str) -> int:
+    """Text position just before an object's closing tag (to add a last child)."""
+    start, end = _span(xml, object_uuid)
+    if not xml[start:end].endswith(b"</C>"):
+        raise ProgramError(f"Object {object_uuid} has no children to add to")
+    return end - len(b"</C>")
+
+
+def _fresh_ids(element: ET.Element) -> None:
+    """New IDs for an element from a blueprint (objects, connectors, status values)."""
+    for el in element.iter():
+        if (u := el.get("U")) and UUID_RE.match(u):
+            el.set("U", new_uuid())
+        if el.get("SpStates"):
+            el.set("SpStates", ",".join(new_uuid() for _ in el.get("SpStates").split(",")))
+
+
+def _choose_page(root: ET.Element, room_uuid: str | None, template_uuid: str | None, control_type: str):
+    """The page for a new block: named like its room, else a template's page, else the first."""
+    pages = [c for c in root.iter("C") if c.get("Type") == "Page"]
+    if not pages:
+        raise ProgramError("The program has no page to put the block on")
+    room = next((c for c in root.iter("C") if room_uuid and c.get("U") == room_uuid), None)
+    if room is not None:
+        named = [p for p in pages if p.get("Title") == room.get("Title")]
+        if named:
+            return named[0], f"the page {named[0].get('Title')!r} (same name as the room)"
+    templates = [c for c in root.iter("C") if (template_uuid and c.get("U") == template_uuid)
+                 or c.get("Type") == control_type]
+    for template in templates:
+        page = _page_of(root, template)
+        if page is not None and page.get("Type") == "Page":
+            return page, f"the page {page.get('Title')!r} (where a {control_type} block already is)"
+    return pages[0], f"the first page {pages[0].get('Title')!r}"
+
+
+BLUEPRINT_X = 4032  # left edge of a new block; leaves room for its input references
+
+
+def _add_from_blueprint(
+    xml: bytes,
+    root: ET.Element,
+    block: ET.Element,
+    *,
+    control_type: str,
+    template_uuid: str | None,
+    name: str,
+    room_uuid: str | None,
+    cat_uuid: str | None,
+    value_inputs: list[ValueInput],
+) -> tuple[bytes, GenerateResult]:
+    """Add a block built from its blueprint, fed by new virtual inputs."""
+    result = GenerateResult()
+    if any(c.get("Title") == name for c in root.iter("C")):
+        raise ProgramError(f"An object named {name!r} already exists in the program")
+    page, where = _choose_page(root, room_uuid, template_uuid, control_type)
+    _fresh_ids(block)
+    block.set("Title", name)
+    io = block.find("IoData")
+    if io is None:
+        io = ET.SubElement(block, "IoData", Visu="true")
+    for attr, value in (("Pr", room_uuid), ("Cr", cat_uuid)):
+        if value:
+            io.set(attr, value)
+    # Below everything on the page, on the 96 grid.
+    bottoms = [int(c.get("Py2")) for c in page.iter("C") if c is not page and (c.get("Py2") or "").lstrip("-").isdigit()]
+    top = -(-(max(bottoms) + 480) // 96) * 96 if bottoms else 480
+    width = int(block.get("Px2")) - int(block.get("Px"))
+    height = int(block.get("Py2")) - int(block.get("Py"))
+    block.set("Px", str(BLUEPRINT_X))
+    block.set("Py", str(top))
+    block.set("Px2", str(BLUEPRINT_X + width))
+    block.set("Py2", str(top + height))
+
+    caption = next((c for c in root.iter("C") if c.get("Type") == "VirtualInCaption"), None)
+    patterns = None
+    if caption is not None and caption.get("U"):
+        position = _inner_end(xml, caption.get("U"))
+        patterns = {kind: (blueprints.virtual_input(kind), position) for kind in (False, True)}
+    else:
+        result.warnings.append(
+            "The program has no virtual input folder; the new virtual inputs are modelled on "
+            "ones in the program instead."
+        )
+    insertions = _feed_from_virtual_inputs(
+        root, xml, block, value_inputs, name, control_type,
+        room=room_uuid, cat=cat_uuid, result=result, patterns=patterns,
+    )
+    block.tail = None
+    page_end = _inner_end(xml, page.get("U"))
+    insertions.append((page_end, b"\n" + ET.tostring(block, encoding="utf-8")))
+    insertions = [(page_end if pos == -1 else pos, text) for pos, text in insertions]
+    result.added.append(f"{control_type}: {name}")
+    result.warnings.append(
+        f"Built from the built-in {control_type} blueprint (no hand-built block needed) and "
+        f"placed on {where}, below the other objects; move it where you want it."
+    )
+    if not room_uuid:
+        result.warnings.append("The room is new; the block has no room until you set one in Loxone Config.")
+    new_xml = xml
+    for pos, fragment in sorted(insertions, key=lambda i: i[0], reverse=True):
+        new_xml = new_xml[:pos] + fragment + new_xml[pos:]
+    return _stamp(new_xml), result
 
 
 def verify_xml(original: bytes, changed: bytes, result: GenerateResult) -> None:
