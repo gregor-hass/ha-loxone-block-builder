@@ -98,6 +98,7 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
+        entry.runtime_data.live.client.status = "connected"
         (switch_id,) = [s.entity_id for s in hass.states.async_all("switch")]
         assert hass.states.get(switch_id).state == "off"
         assert sent == []  # nothing is sent while off
@@ -190,6 +191,7 @@ async def test_switch_sends_the_charging_limit_number(hass: HomeAssistant, mock_
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
+        entry.runtime_data.live.client.status = "connected"
         state = hass.states.get("number.wallbox_charging_limit")
         assert state.state == "11.0"
         assert (state.attributes["min"], state.attributes["max"]) == (4.16, 11.0)  # the block's range
@@ -222,3 +224,44 @@ def test_limit_range_comes_from_the_block() -> None:
     assert limit_range({"controls": {"b1": {"details": {}}}}, {"block_uuid": "b1"}) is None
     assert clamp(22, (4.16, 11.0)) == 11.0 and clamp(1, (4.16, 11.0)) == 4.16
     assert clamp(22, None) == 22
+
+
+async def test_values_wait_quietly_while_connecting(hass: HomeAssistant, mock_fetch, caplog) -> None:
+    """Before the live connection is up nothing is sent and nothing is logged."""
+    xml = _program()
+    sent: list = []
+
+    async def fake_check(hass, data):
+        return "sps_1.zip", b"", None, xml
+
+    async def fake_send(live, target, value):
+        sent.append((target, value))
+
+    hass.states.async_set("binary_sensor.car", "on")
+    entry = MockConfigEntry(
+        domain=DOMAIN, version=3, title="Test Miniserver", unique_id="TEST0000SERIAL", data=LOGIN,
+        subentries_data=[ConfigSubentryData(
+            subentry_type="block", title="Wallbox", unique_id=None,
+            data={"block_type": "wallbox", "name": "Wallbox", "status": "applied",
+                  "inputs": {"vc": "binary_sensor.car"}},
+        )],
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.loxone_block_builder.switch.async_check_program", fake_check),
+        patch("custom_components.loxone_block_builder.switch.send_value", fake_send),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        entry.runtime_data.live.client.status = "connected"
+        live = entry.runtime_data.live
+        live.client.status = "connecting"
+        (switch_id,) = [s.entity_id for s in hass.states.async_all("switch")]
+        await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id}, blocking=True)
+        await hass.async_block_till_done()
+        assert sent == [] and "failed" not in caplog.text
+        live.client.status = "connected"
+        live._status("connected", None)
+        await hass.async_block_till_done()
+        assert len(sent) == 1
+    await hass.config_entries.async_unload(entry.entry_id)

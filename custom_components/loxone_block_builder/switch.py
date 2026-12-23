@@ -205,6 +205,10 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
             value = clamp(value, limit_range(self._entry.runtime_data.data, self._data))
         if value is None or (not force and value == item.last_sent):
             return
+        live = self._entry.runtime_data.live
+        if live is None or live.status != "connected":
+            # Not an error: the value waits, and all values are sent once it connects.
+            return
         async with self._lock:
             try:
                 await send_value(self._entry.runtime_data.live, item.uuid, format_value(value))
