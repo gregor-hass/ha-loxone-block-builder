@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -86,7 +87,8 @@ async def async_preflight(hass: HomeAssistant, data: dict[str, Any]) -> Prefligh
         result.add("Miniserver reachable", FAIL, str(err))
     if result.checks[0].status == OK:
         result.checks += await hass.async_add_executor_job(
-            ftp_checks, host, data[CONF_USERNAME], data[CONF_PASSWORD]
+            partial(ftp_checks, host, data[CONF_USERNAME], data[CONF_PASSWORD],
+                    verify_ssl=data.get(CONF_VERIFY_SSL, True))
         )
     else:
         result.add(

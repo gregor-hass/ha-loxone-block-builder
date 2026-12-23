@@ -4,8 +4,8 @@ Answers "could an upload work right now?" without writing anything:
 
 - the address is on the local network (FTP does not go through Cloud DNS),
 - the Miniserver answers and reports its state (/jdev/sps/state) and firmware,
-- FTP is reachable, the login works and /prog can be listed (USER, PASS, CWD, NLST, QUIT
-  only; FTP is off by default since firmware 16.1),
+- FTPS is reachable, TLS and the login work and /prog can be listed (AUTH TLS, USER,
+  PASS, PROT, CWD, NLST, QUIT only; FTP is off by default since firmware 16.1),
 - no pending sps_new file is waiting there,
 - which program is current (an upload must later refuse if it changed since generating).
 """
@@ -21,6 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .deploy import SPS_STATES, STATE_RUNNING
+from .ftps import MiniserverFTPS, make_context
 from .program import ProgramError, newest_archive
 
 FTP_PORT = 21
@@ -111,33 +112,53 @@ def state_check(raw: bytes) -> Check:
     return Check(label, FAIL, f"{state} = {text}; an upload needs state 5 (running)")
 
 
-def ftp_checks(host: str, username: str, password: str, port: int = FTP_PORT, ftp_class=None) -> list[Check]:
-    """Log in over FTP and list /prog. Only USER, PASS, CWD, NLST, QUIT. Blocking."""
+def ftp_checks(
+    host: str,
+    username: str,
+    password: str,
+    port: int = FTP_PORT,
+    ftp_class=None,
+    verify_ssl: bool = True,
+) -> list[Check]:
+    """Log in over FTPS and list /prog. Blocking.
+
+    Only AUTH TLS, USER, PASS, PBSZ/PROT, CWD, NLST and QUIT: nothing is written.
+    """
     checks: list[Check] = []
     name = host_name(host)
+    stage = "connect"
     try:
-        with (ftp_class or ftplib.FTP)() as ftp:
+        factory = ftp_class or (lambda: MiniserverFTPS(context=make_context(verify_ssl)))
+        with factory() as ftp:
             ftp.connect(name, port, timeout=15)
             checks.append(Check("FTP reachable", OK, f"Port {port} answers"))
+            stage = "tls"
+            ftp.auth()
+            checks.append(Check("FTP encryption", OK, "TLS accepted (login and files are encrypted)"))
+            stage = "login"
             ftp.login(username, password)
             checks.append(Check("FTP login", OK, "Accepted"))
+            stage = "listing"
+            ftp.prot_p()
             ftp.cwd("/prog")
             files = ftp.nlst()
-    except ftplib.error_perm as err:
-        if not checks or checks[-1].label != "FTP login":
-            checks.append(Check("FTP login", FAIL, f"Refused: {err}"))
-        else:
-            checks.append(Check("FTP /prog listing", FAIL, f"Refused: {err}"))
-        return checks
     except (OSError, EOFError, ftplib.Error) as err:
-        if not checks:
+        text = str(err).replace("\n", " ")
+        if stage == "connect":
             checks.append(Check(
                 "FTP reachable", FAIL,
-                f"No FTP on port {port} ({err}). Since firmware 16.1 FTP is off by default; "
+                f"No FTP on port {port} ({text}). Since firmware 16.1 FTP is off by default; "
                 "switch it on in Loxone Config (Miniserver settings) if uploads should work.",
             ))
+        elif stage == "tls":
+            hint = (" The certificate does not match the address; use the address the "
+                    "certificate is made for, or switch off SSL verification in Reconfigure."
+                    if "certificate" in text.lower() else "")
+            checks.append(Check("FTP encryption", FAIL, f"TLS failed: {text}.{hint}"))
+        elif stage == "login":
+            checks.append(Check("FTP login", FAIL, f"Refused: {text}"))
         else:
-            checks.append(Check("FTP", FAIL, f"Connection broke off: {err}"))
+            checks.append(Check("FTP /prog listing", FAIL, f"Failed: {text}"))
         return checks
     names = [f.rsplit("/", 1)[-1] for f in files]
     checks.append(Check("FTP /prog listing", OK, f"{len(names)} files"))
@@ -174,6 +195,6 @@ def report(result: Preflight) -> str:
         "🔒 This was a read-only check: nothing was written to the Miniserver and it was "
         "not restarted. Uploading is still switched off in this version.",
         "",
-        "Note: FTP sends the login unencrypted; use it only on your local network.",
+        "FTP is used with TLS (FTPS): login and files are encrypted.",
     ]
     return "\n".join(lines)

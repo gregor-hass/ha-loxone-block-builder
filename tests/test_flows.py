@@ -272,7 +272,7 @@ async def test_preflight_button(hass: HomeAssistant, mock_fetch) -> None:
     with (
         patch(f"{access}.fetch_bytes", fake_fetch),
         patch(f"{access}.address_check", lambda host: Check("Local address", OK, "local")),
-        patch("custom_components.loxone_block_builder.preflight.ftplib.FTP", FakeFTP),
+        patch("custom_components.loxone_block_builder.preflight.MiniserverFTPS", lambda context=None: FakeFTP()),
         patch(
             "custom_components.loxone_block_builder.button.persistent_notification.async_create",
             lambda hass, message, **kw: messages.append(message),
@@ -330,7 +330,7 @@ async def test_preflight_skips_ftp_for_cloud_dns(hass: HomeAssistant, mock_fetch
     FakeFTP.calls = []
     with (
         patch("custom_components.loxone_block_builder.program_access.fetch_bytes", fake_fetch),
-        patch("custom_components.loxone_block_builder.preflight.ftplib.FTP", FakeFTP),
+        patch("custom_components.loxone_block_builder.preflight.MiniserverFTPS", lambda context=None: FakeFTP()),
     ):
         result = await async_preflight(hass, {**LOGIN, "host": "https://dns.loxonecloud.com/TEST0000"})
     assert FakeFTP.calls == []  # never tried FTP against the cloud

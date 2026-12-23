@@ -138,7 +138,7 @@ page positions, and whether the Miniserver rebuilds LoxAPP3.json itself.
 Following the method of the smartmacherei Loxone-Integration (Apache 2.0, see NOTICE):
 decode `sps0.LoxCC` from the archive, add the block and its virtual inputs from a template
 taken from a hand-built block, re-stamp the Document (Date, DateS, NumO), check (XML,
-duplicate IDs, references, LoxCC CRC, ZIP), upload over FTP (port 21, local address) as
+duplicate IDs, references, LoxCC CRC, ZIP), upload over FTPS (port 21, explicit TLS: the Miniserver refuses plain FTP; local address) as
 `sps_new.zip` with read-back check, then `/jdev/sps/restart` and wait for
 `/jdev/sps/state` = 5. The dialog asks whether to back up first and confirms again before
 the upload and restart.
@@ -194,4 +194,9 @@ chosen page (named like the room, else the page of a block of that type, else th
 page), new virtual inputs from the blueprints as last children of `VirtualInCaption`.
 Otherwise the copy of a hand-built block is used, as before. A new Loxone Config version
 needs a new blueprint (and its format added to `FORMATS`).
+
+FTP is FTPS since 0.7.0-pre.7 (`ftps.py`): the Miniserver answers plain FTP with "421 ...
+Please reconnect using TLS". AUTH TLS before the login, PROT P for data, and data
+connections reuse the control connection's TLS session. The certificate is checked unless
+SSL verification is off for the entry.
 

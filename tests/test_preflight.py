@@ -18,7 +18,7 @@ from custom_components.loxone_block_builder.preflight import (
     state_check,
 )
 
-READ_ONLY = {"connect", "login", "cwd", "nlst", "quit"}
+READ_ONLY = {"connect", "auth", "login", "prot_p", "cwd", "nlst", "quit"}
 
 
 class FakeFTP:
@@ -28,6 +28,7 @@ class FakeFTP:
     files = ["/prog/sps_0001_20260101120000.zip", "/prog/sps_0001_20260101120000.LoxCC"]
     refuse_login = False
     refuse_connect = False
+    refuse_tls = False
 
     def __enter__(self):
         return self
@@ -39,6 +40,14 @@ class FakeFTP:
         FakeFTP.calls.append("connect")
         if FakeFTP.refuse_connect:
             raise ConnectionRefusedError("refused")
+
+    def auth(self):
+        FakeFTP.calls.append("auth")
+        if FakeFTP.refuse_tls:
+            raise ftplib.error_perm("534 TLS not available")
+
+    def prot_p(self):
+        FakeFTP.calls.append("prot_p")
 
     def login(self, user, password):
         FakeFTP.calls.append("login")
@@ -57,7 +66,7 @@ class FakeFTP:
 def _reset():
     FakeFTP.calls = []
     FakeFTP.files = list(FakeFTP.files[:2])
-    FakeFTP.refuse_login = FakeFTP.refuse_connect = False
+    FakeFTP.refuse_login = FakeFTP.refuse_connect = FakeFTP.refuse_tls = False
 
 
 def _run():
@@ -66,8 +75,13 @@ def _run():
 
 def test_ftp_ready_and_read_only() -> None:
     checks = _run()
-    assert [c.status for c in checks] == [OK, OK, OK, OK]
+    assert [c.label for c in checks] == [
+        "FTP reachable", "FTP encryption", "FTP login", "FTP /prog listing", "No pending upload"
+    ]
+    assert all(c.status == OK for c in checks)
     assert set(FakeFTP.calls) <= READ_ONLY
+    # TLS comes before the login, so the password never goes over plain FTP.
+    assert FakeFTP.calls.index("auth") < FakeFTP.calls.index("login") < FakeFTP.calls.index("prot_p")
 
 
 def test_ftp_pending_upload_fails() -> None:
@@ -128,3 +142,10 @@ def test_program_and_report() -> None:
     assert "Ready" in text and "read-only" in text
     result.add("FTP reachable", FAIL, "off")
     assert "Not ready" in report(result)
+
+
+def test_ftp_without_tls_is_refused_before_login() -> None:
+    FakeFTP.refuse_tls = True
+    checks = _run()
+    assert checks[-1].label == "FTP encryption" and checks[-1].status == FAIL
+    assert "login" not in FakeFTP.calls

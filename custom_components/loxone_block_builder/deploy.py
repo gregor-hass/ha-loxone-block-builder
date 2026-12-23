@@ -5,17 +5,18 @@ is False, and install() refuses to run. Enabling it needs the owner's explicit
 approval (see CLAUDE.md).
 
 Method follows the smartmacherei Loxone-Integration (Apache-2.0, see NOTICE):
-FTP to the Miniserver's local address, upload under a temporary name, read it
+FTPS (FTP with TLS, which the Miniserver requires) to its local address, upload under a temporary name, read it
 back and compare, rename to sps_new.zip, then GET /jdev/sps/restart and wait
 until /jdev/sps/state reports 5 (running).
 """
 
 from __future__ import annotations
 
-import ftplib
 import hashlib
 import io
 import time
+
+from .ftps import MiniserverFTPS, make_context
 
 UPLOAD_ENABLED = False
 
@@ -31,15 +32,19 @@ class UploadDisabled(RuntimeError):
     """Uploading is switched off in this version."""
 
 
-def upload_program(host: str, username: str, password: str, archive: bytes, port: int = 21) -> None:
+def upload_program(
+    host: str, username: str, password: str, archive: bytes, port: int = 21, verify_ssl: bool = True
+) -> None:
     """Put the archive on the Miniserver as /prog/sps_new.zip, verified by read-back."""
     if not UPLOAD_ENABLED:
         raise UploadDisabled("Uploading to the Miniserver is not enabled in this version")
     expected = hashlib.sha256(archive).hexdigest()
     temporary = f"sps_new_{expected[:8]}.tmp"
-    with ftplib.FTP() as ftp:
+    with MiniserverFTPS(context=make_context(verify_ssl)) as ftp:  # the Miniserver requires TLS
         ftp.connect(host, port, timeout=30)
+        ftp.auth()
         ftp.login(username, password)
+        ftp.prot_p()
         ftp.cwd("/prog")
         if any(name.lower().startswith("sps_new.") for name in ftp.nlst()):
             raise RuntimeError("A pending sps_new file is already on the Miniserver")
