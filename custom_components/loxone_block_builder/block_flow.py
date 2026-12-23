@@ -327,7 +327,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Show the draft. Next: generate the changed program as a download."""
         if user_input is not None:
-            self._data["status"] = STATUS_DRAFT
+            self._data.setdefault("status", STATUS_DRAFT)  # set by the outcome of generating
             return await self.async_step_backup()
         return self.async_show_form(
             step_id="confirm",
@@ -489,9 +489,8 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         block = self._data[CONF_NAME]
         done: list[str] = []
         finish = (
-            f"Press **Finish** to save the changes to the draft **{block}** in Home Assistant."
-            if self.source == "reconfigure"
-            else f"Press **Finish** to save **{block}** as a draft in Home Assistant."
+            f"**Finish** saves **{block}** in Home Assistant. Its status shows whether the "
+            "Miniserver runs this link (applied) or the change is not uploaded yet (draft)."
         )
         untouched = "🔒 Nothing was written to the Miniserver and it was not restarted."
 
@@ -574,6 +573,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
 
         # 4. Offer the files.
         if result.checks.get("nothing_to_change"):
+            self._data["status"] = STATUS_APPLIED  # the Miniserver already runs this link
             return report(
                 True,
                 f"Nothing to change: {block} is already linked",
@@ -587,6 +587,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             url = async_add_download(self.hass, f"{safe}_sps_new.zip", result.archive)
             links.append(f"[{safe}_sps_new.zip]({url}) (program package)")
             self._generated = Generated(name, sha256(raw), result.archive)
+            self._data["status"] = STATUS_DRAFT  # changed, not on the Miniserver yet
             nxt = (
                 "**Next, choose below:**\n"
                 "- **Finish**: saves the block in Home Assistant only. Nothing is uploaded; "
@@ -596,6 +597,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                 "you tick its box."
             )
         else:
+            self._data["status"] = STATUS_DRAFT  # changed, not on the Miniserver yet
             nxt = (
                 f"**Next:** open the .Loxone file in Loxone Config and check the block. "
                 f"Uploading from Home Assistant is not possible for this program: the "

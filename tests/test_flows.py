@@ -174,7 +174,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert "VirtualIn (digital): Wallbox Vc" in report and "/api/loxone_block_builder/download/" in report
     assert "disconnected in the changed program" in report and "Cp (input power): was fed by Wallbox_Cp" in report
     assert "Nothing was written to the Miniserver" in report
-    assert "save **Wallbox** as a draft" in report
+    assert "**Finish** saves **Wallbox** in Home Assistant" in report
     assert result["type"] is FlowResultType.MENU and result["menu_options"] == ["finish", "apply"]
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "finish"}
@@ -223,7 +223,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     result = await _generate(hass, result["flow_id"], backup_first=True)
     report = result["description_placeholders"]["report"]
     assert "✅ Backup saved and read back" in report
-    assert "save the changes to the draft" in report
+    assert "**Finish** saves **Wallbox**" in report
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "finish"}
     )
@@ -522,3 +522,28 @@ async def test_charging_home_assistant_control_with_own_entity(hass: HomeAssista
     assert result["data"]["charging"]["limit"] == "input_number.limit"
     await hass.async_block_till_done()
     assert hass.states.async_all("number") == []
+
+
+async def test_status_follows_the_miniserver(hass: HomeAssistant, mock_fetch) -> None:
+    """Linking again with nothing to change marks the block applied, not draft."""
+    from custom_components.loxone_block_builder.generator import ValueInput, link
+
+    linked = link(_archive(PATTERNS), block_uuid=BLOCK, program_type="Wallbox",
+                  value_inputs=[ValueInput("connected", "Vc", False), ValueInput("power", "Cp", True)])
+    entry = await _setup(hass)
+    _ha_entities(hass)
+    result = await _to_charging(hass, entry)
+    result = await _loxone_charging(hass, result)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    check, xml = check_archive("sps_2.zip", linked.archive)
+
+    async def fake(hass, data):
+        return "sps_2.zip", linked.archive, check, xml
+
+    result = await _generate(
+        hass, result["flow_id"], backup_first=False,
+        program=patch("custom_components.loxone_block_builder.block_flow.async_check_program", fake),
+    )
+    assert "Nothing to change" in result["description_placeholders"]["report"]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY and result["data"]["status"] == "applied"

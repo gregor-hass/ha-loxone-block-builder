@@ -7,7 +7,7 @@ Config, and a Home Assistant dialog links it to Home Assistant entities through 
 inputs, sets its charging modes and, after your explicit confirmation, uploads the
 change to the Miniserver.
 
-**Status: 0.7.1-pre.4.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.1-pre.5.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Link a Loxone block** dialog makes the changed Loxone program (also as a **download**: a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). Each block has a **Sync values to Loxone** switch (off by default) that sends the
@@ -74,7 +74,7 @@ missing; when nothing changes, there is nothing to upload.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.1-pre.4*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.1-pre.5*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
