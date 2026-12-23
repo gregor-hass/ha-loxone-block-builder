@@ -92,7 +92,7 @@ def async_register_devices(entry: LoxoneBlockBuilderConfigEntry, hass: HomeAssis
     """
     registry = dr.async_get(hass)
     hub = registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **hub_device_info(entry.runtime_data)
+        config_entry_id=entry.entry_id, **_hub_device(entry.runtime_data)
     )
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != "block":
@@ -111,15 +111,20 @@ def async_register_devices(entry: LoxoneBlockBuilderConfigEntry, hass: HomeAssis
             registry.async_update_device(device.id, via_device_id=hub.id)
 
 
+def _hub_device(coordinator: StructureCoordinator) -> dict[str, Any]:
+    """The Miniserver device's fields, as a plain dict for the device registry."""
+    entry = coordinator.config_entry
+    return {
+        "identifiers": {(DOMAIN, entry.entry_id)},
+        "name": f"Loxone Block Builder ({entry.title})",
+        "manufacturer": "Loxone Block Builder",
+        "serial_number": (coordinator.data or {}).get("msInfo", {}).get("serialNr"),
+    }
+
+
 def hub_device_info(coordinator: StructureCoordinator) -> DeviceInfo:
     """The Miniserver device that the sensors and blocks belong to."""
-    entry = coordinator.config_entry
-    return DeviceInfo(
-        identifiers={(DOMAIN, entry.entry_id)},
-        name=f"Loxone Block Builder ({entry.title})",
-        manufacturer="Loxone Block Builder",
-        serial_number=(coordinator.data or {}).get("msInfo", {}).get("serialNr"),
-    )
+    return DeviceInfo(**_hub_device(coordinator))
 
 
 class StructureSensor(CoordinatorEntity[StructureCoordinator], SensorEntity):
@@ -209,8 +214,9 @@ class LiveConnectionSensor(SensorEntity):
 
     @callback
     def _changed(self) -> None:
-        # Called for every batch of states too; write only when the status changes.
-        key = (self.native_value, self._live.detail)
+        # Called for every batch of states too; write when the status changes and once
+        # the first states arrive after connecting (not for every batch).
+        key = (self.native_value, self._live.detail, bool(self._live.values))
         if key != getattr(self, "_seen", None):
             self._seen = key
             self.async_write_ha_state()
@@ -259,6 +265,11 @@ class ChargingModeSensor(CoordinatorEntity[StructureCoordinator], SensorEntity):
         self._block_name = subentry.data.get("name", subentry.title)
         self._attr_unique_id = f"{subentry.subentry_id}_charging_mode"
         chosen = ((subentry.data.get("charging") or {}).get("sensor_name") or "").strip()
+        # Home Assistant puts the device (block) name in front; do not repeat it.
+        device = subentry.title.strip()
+        if device and chosen.casefold().startswith(device.casefold() + " "):
+            chosen = chosen[len(device):].strip()
+            chosen = chosen[:1].upper() + chosen[1:]
         if chosen:
             self._attr_name = chosen  # the name chosen in the block dialog
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})

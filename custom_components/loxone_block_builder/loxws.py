@@ -226,8 +226,12 @@ class LoxoneWebsocket:
                 await reader
             finally:
                 for task in (reader, keepalive):
-                    if task is not None and not task.done():
+                    if task is None:
+                        continue
+                    if not task.done():
                         task.cancel()
+                    elif not task.cancelled():
+                        task.exception()  # retrieved: the closed connection is expected here
                 self._ws = None
                 self._token = None
 

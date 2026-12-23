@@ -278,7 +278,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         })
         suggested = user_input or {
             **{k: n for k, n in zip(keys, current.get("modes") or [])},
-            "sensor_name": current.get("sensor_name") or f"{self._data[CONF_NAME]} charging mode",
+            "sensor_name": current.get("sensor_name") or "Charging mode",
         }
         return self.async_show_form(
             step_id="charging_loxone",
@@ -311,7 +311,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         })
         suggested = user_input or {
             "limit": current.get("limit"),
-            "sensor_name": current.get("sensor_name") or f"{self._data[CONF_NAME]} charging mode",
+            "sensor_name": current.get("sensor_name") or "Charging mode",
         }
         return self.async_show_form(
             step_id="charging_ha",
