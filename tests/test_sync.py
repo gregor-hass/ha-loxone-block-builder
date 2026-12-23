@@ -78,7 +78,7 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
     async def fake_check(hass, data):
         return "sps_1.zip", b"", None, xml
 
-    async def fake_send(session, host, port, user, password, target, value, verify_ssl=True):
+    async def fake_send(live, target, value):
         sent.append((target, value))
 
     hass.states.async_set("binary_sensor.car", "on")
@@ -113,10 +113,19 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
         attrs = hass.states.get(switch_id).attributes
         assert attrs["cp"]["last_sent"] == 11.0 and attrs["cp"]["error"] is None
 
+        # The live connection drops and comes back: everything is sent again.
+        live = entry.runtime_data.live
+        live.client.status = "disconnected"
+        live._status("disconnected", None)
+        live.client.status = "connected"
+        live._status("connected", None)
+        await hass.async_block_till_done()
+        assert len(sent) == 5 and sent[-2:] == [(uuids["Wallbox Vc"], "1"), (uuids["Wallbox Cp"], "11")]
+
         await hass.services.async_call("switch", "turn_off", {"entity_id": switch_id}, blocking=True)
         hass.states.async_set("binary_sensor.car", "off")
         await hass.async_block_till_done()
-        assert len(sent) == 3  # nothing after turning off
+        assert len(sent) == 5  # nothing after turning off
     await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -157,7 +166,7 @@ async def test_switch_sends_the_charging_limit_number(hass: HomeAssistant, mock_
     async def fake_check(hass, data):
         return "sps_1.zip", b"", None, xml
 
-    async def fake_send(session, host, port, user, password, target, value, verify_ssl=True):
+    async def fake_send(live, target, value):
         sent.append((target, value))
 
     hass.states.async_set("binary_sensor.car", "off")

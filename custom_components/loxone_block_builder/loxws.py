@@ -15,8 +15,10 @@ authentication since firmware 10.2):
 5. jdev/sps/enablebinstatusupdate: the Miniserver sends every state now and each
    change later, as binary event tables. A keepalive every 60 s keeps it open.
 
-READ-ONLY in this version: besides the login and keepalive above, it sends nothing.
-In particular no control commands (jdev/sps/io/...).
+The one write is send_io(): jdev/sps/io/<uuid>/<value>, a value for a virtual input.
+Only the value sync calls it, only for the virtual inputs the tool generated for a
+block, and only while that block's sync switch is on. Nothing else is sent besides the
+login, keepalive and logout.
 """
 
 from __future__ import annotations
@@ -163,6 +165,7 @@ class LoxoneWebsocket:
         self._on_status = on_status or (lambda status, detail: None)
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._responses: asyncio.Queue[str] = asyncio.Queue()
+        self._command_lock = asyncio.Lock()  # one command at a time: answers come in order
         self._token: str | None = None
         self._stopped = False
         self.status = "disconnected"
@@ -277,10 +280,27 @@ class LoxoneWebsocket:
 
     async def _command(self, command: str) -> str:
         """Send one text command and wait for its text answer."""
-        if self._ws is None:
-            raise LoxoneError("Not connected")
-        await self._ws.send_str(command)
-        return await asyncio.wait_for(self._responses.get(), RESPONSE_TIMEOUT)
+        async with self._command_lock:
+            if self._ws is None:
+                raise LoxoneError("Not connected")
+            await self._ws.send_str(command)
+            return await asyncio.wait_for(self._responses.get(), RESPONSE_TIMEOUT)
+
+    async def send_io(self, target: str, value: str) -> None:
+        """WRITE one value to a virtual input over the open connection.
+
+        Only for the value sync (see the module docstring). Raises LoxoneError when not
+        connected or when the Miniserver does not answer with code 200.
+        """
+        if self.status != "connected":
+            raise LoxoneError(f"Live connection is {self.status}")
+        try:
+            answer = await self._command(f"jdev/sps/io/{quote(target, safe='')}/{quote(value, safe='')}")
+        except (asyncio.TimeoutError, aiohttp.ClientError, ConnectionError) as err:
+            raise LoxoneError(f"No answer: {err}") from err
+        code, text = ll_value(answer)
+        if code != "200":
+            raise LoxoneError(f"Miniserver answered code {code or '?'}: {text or ''}")
 
     async def _keepalive(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         while not ws.closed:

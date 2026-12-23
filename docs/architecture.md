@@ -253,3 +253,9 @@ sensors on the block device). `CONF_OUTPUTS` in the subentry maps an output to a
 entity; `switch.ForwardSwitch` (off by default) copies changes there with Home Assistant
 service calls (turn_on/turn_off, set_value; kW converted to W where the target uses W).
 
+Sync over the websocket (0.7.1-pre.8): `switch.send_value` calls
+`LoxoneWebsocket.send_io` (jdev/sps/io over the open, token-authenticated connection;
+code 200 expected). Commands are serialized by a lock so answers match. While the
+connection is down the sync sends nothing; on reconnect it sends all values again. The
+HTTP write (`miniserver.send_value`) was removed; HTTP is used only for reads.
+

@@ -1,15 +1,14 @@
 """Client for the Loxone Miniserver.
 
-Reads: the structure file and program files (GET). The one write is send_value(),
-a value for a generated virtual input, used only by the value sync. Nothing here
-uploads a program or restarts the Miniserver.
+Reads only: the structure file and program files (GET). Values for the sync go over
+the live connection (loxws.LoxoneWebsocket.send_io). Nothing here uploads a program or
+restarts the Miniserver.
 """
 
 from __future__ import annotations
 
 import asyncio
 from typing import Any
-from urllib.parse import quote
 
 import aiohttp
 
@@ -143,38 +142,3 @@ def controls_of_type(structure: dict[str, Any], control_type: str) -> list[dict[
     ]
 
 
-async def send_value(
-    session: aiohttp.ClientSession,
-    host: str,
-    port: int,
-    username: str,
-    password: str,
-    target: str,
-    value: str,
-    verify_ssl: bool = True,
-) -> None:
-    """WRITE one value to a virtual input: GET /jdev/sps/io/<target>/<value>.
-
-    Used only by the value sync (sync.py), only for virtual inputs the tool
-    generated, and only while the block's sync switch is on.
-    """
-    path = f"/jdev/sps/io/{quote(target, safe='')}/{quote(value, safe='')}"
-    url = base_url(host, port) + path
-    try:
-        async with session.get(
-            url,
-            auth=aiohttp.BasicAuth(username, password),
-            ssl=bool(verify_ssl),
-            timeout=aiohttp.ClientTimeout(total=15),
-        ) as resp:
-            if resp.status in (401, 403):
-                raise InvalidAuth(f"HTTP {resp.status}")
-            if resp.status != 200:
-                raise CannotConnect(f"HTTP {resp.status}")
-            data = await resp.json(content_type=None)
-    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
-        raise CannotConnect(str(err)) from err
-    ll = data.get("LL", {}) if isinstance(data, dict) else {}
-    code = str(ll.get("Code", ll.get("code", "")))
-    if code != "200":
-        raise CannotConnect(f"Miniserver answered code {code or '?'}: {ll.get('value', '')}")

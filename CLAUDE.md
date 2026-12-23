@@ -12,8 +12,9 @@
   ticks it, and never drives that page through the Home Assistant API. No other code
   may upload or restart.
 - The live connection (websocket) may log in (short-lived web token), keep alive, receive
-  states and log out. Sending commands over it (jdev/sps/io/...) needs the same approval
-  as any other write.
+  states and log out. The value sync sends its values over it (`send_io`,
+  jdev/sps/io/<uuid>/<value>; approved by the owner), within the sync rule above. Any
+  other command over it needs the same approval as any other write.
 - There is only one Miniserver (a live house, no test unit). Treat every write as
   production.
 - The integration is standalone: it has its own Miniserver login in its config flow.
@@ -29,3 +30,5 @@
   tokens, usernames, hosts, IPs, Cloud DNS addresses, serial numbers or MAC addresses.
   Logins are entered only in the Home Assistant setup dialog. Use placeholders in docs
   and tests.
+- "Forward outputs" (off by default) only calls Home Assistant services on entities the
+  owner wired in the block dialog; it never writes to the Miniserver.

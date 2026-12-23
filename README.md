@@ -7,7 +7,7 @@ Config, and a Home Assistant dialog links it to Home Assistant entities through 
 inputs, sets its charging modes and, after your explicit confirmation, uploads the
 change to the Miniserver.
 
-**Status: 0.7.1-pre.7.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.1-pre.8.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Link a Loxone block** dialog makes the changed Loxone program (also as a **download**: a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). Each block has a **Sync values to Loxone** switch (off by default) that sends the
@@ -74,7 +74,7 @@ missing; when nothing changes, there is nothing to upload.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.1-pre.7*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.1-pre.8*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -93,6 +93,8 @@ After you applied the generated program (open the `.Loxone` file in Loxone Confi
 - Then it sends every mapped value, and each change after that, converted to the unit
   the block expects (W → kW, Wh → kWh, on/off → 1/0). Unknown or unavailable states are
   not sent.
+- Values go over the live connection (the websocket below), not as separate web
+  requests. While it is down, values wait; once it is back, all are sent again.
 - Every 5 minutes it sends all values again, because virtual inputs start at 0 after a
   Miniserver restart.
 - The switch's attributes show per input the last value sent, when, and the last error.
@@ -105,7 +107,9 @@ After you applied the generated program (open the `.Loxone` file in Loxone Confi
 The integration keeps a live connection to the Miniserver (its websocket, like the
 Loxone app) and receives every state change as it happens. It logs in with your login as
 a short-lived web token and logs out again when Home Assistant stops or the integration
-is reloaded. It only reads: no commands are sent over it in this version.
+is reloaded. Both directions use it: it receives the states, and the value sync sends
+its values over it (only values, only to the block's generated virtual inputs, only
+while the sync switch is on).
 
 - **Live connection** (Miniserver device, diagnostic): Connected, Connecting,
   Disconnected or Login refused; the attribute `detail` says why. After a wrong login it

@@ -11,6 +11,7 @@ import struct
 from urllib.parse import unquote
 
 import aiohttp
+import pytest
 from aiohttp import web
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
@@ -108,6 +109,8 @@ class FakeMiniserver:
             return "200", "1"
         if command.startswith("jdev/sys/killtoken/"):
             return "200", "ok"
+        if command.startswith("jdev/sps/io/"):
+            return ("200", "3.7") if command.split("/")[3] == "good-id" else ("500", "no")
         return "400", "unknown"
 
     async def handle_key(self, request: web.Request) -> web.Response:
@@ -183,3 +186,26 @@ async def test_wrong_password_is_reported(aiohttp_server, socket_enabled) -> Non
         await client.stop()
         task.cancel()
     assert "jdev/sps/enablebinstatusupdate" not in fake.received
+
+
+async def test_send_io_over_the_websocket(aiohttp_server, socket_enabled) -> None:
+    """The sync's one write goes over the open connection; errors are reported."""
+    from custom_components.loxone_block_builder.loxws import LoxoneError
+
+    fake = FakeMiniserver()
+    server = await _start(aiohttp_server, fake)
+    async with aiohttp.ClientSession() as session:
+        client = LoxoneWebsocket(session, f"http://{server.host}", server.port, USER, PASSWORD)
+        with pytest.raises(LoxoneError, match="disconnected"):
+            await client.send_io("good-id", "1")  # not connected yet: nothing is sent
+        task = asyncio.create_task(client.run())
+        await _wait(lambda: client.status == "connected")
+        await client.send_io("good-id", "3.7")
+        with pytest.raises(LoxoneError, match="code 500"):
+            await client.send_io("bad-id", "1")
+        await client.stop()
+        await asyncio.wait_for(task, 5)
+    assert [c for c in fake.received if c.startswith("jdev/sps/io/")] == [
+        "jdev/sps/io/good-id/3.7", "jdev/sps/io/bad-id/1",
+    ]
+

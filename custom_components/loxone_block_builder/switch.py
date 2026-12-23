@@ -20,17 +20,9 @@ from typing import Any
 from homeassistant.components import persistent_notification
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import (
-    CONF_HOST,
-    CONF_PASSWORD,
-    CONF_PORT,
-    CONF_USERNAME,
-    CONF_VERIFY_SSL,
-    STATE_ON,
-)
+from homeassistant.const import STATE_ON
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -42,7 +34,8 @@ from . import LoxoneBlockBuilderConfigEntry
 from .block_flow import CONF_BLOCK_TYPE, CONF_NAME
 from .blocks import BLOCK_TYPES, clamp, limit_range
 from .const import DOMAIN
-from .miniserver import CannotConnect, InvalidAuth, send_value
+from .loxws import LoxoneError
+from .miniserver import CannotConnect, InvalidAuth
 from .number import limit_unique_id
 from .outputs import CONF_OUTPUTS, WALLBOX_OUTPUTS, block_control, forward_call, output_value
 from .program import ProgramError
@@ -50,6 +43,13 @@ from .program_access import async_check_program
 from .sync import RESEND_MINUTES, BlockSync, InputSync, convert, format_value
 
 _LOGGER = logging.getLogger(__name__)
+
+
+async def send_value(live, target: str, value: str) -> None:
+    """The sync's one write: a value for a generated virtual input, over the websocket."""
+    if live is None:
+        raise LoxoneError("No live connection")
+    await live.client.send_io(target, value)
 
 
 async def async_setup_entry(
@@ -88,6 +88,7 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         self._unsubs: list[Any] = []
         self._lock = asyncio.Lock()
         self._resolved = False
+        self._was_connected = False
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -131,6 +132,10 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         self._unsubs.append(async_track_time_interval(
             self.hass, self._resend, timedelta(minutes=RESEND_MINUTES)
         ))
+        live = self._entry.runtime_data.live
+        if live is not None:
+            self._was_connected = live.status == "connected"
+            self._unsubs.append(live.listen(self._live_changed))
         await self._send_all(force=True)
 
     def _stop(self) -> None:
@@ -170,6 +175,14 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
             if item.entity_id == entity_id:
                 self.hass.async_create_task(self._send(item, force=False))
 
+    @callback
+    def _live_changed(self) -> None:
+        """Send everything again once the live connection is back (values wait meanwhile)."""
+        connected = self._entry.runtime_data.live.status == "connected"
+        if connected and not self._was_connected:
+            self.hass.async_create_task(self._resend())
+        self._was_connected = connected
+
     async def _resend(self, _now=None) -> None:
         if not self._resolved:
             await self._resolve()
@@ -192,15 +205,10 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
             value = clamp(value, limit_range(self._entry.runtime_data.data, self._data))
         if value is None or (not force and value == item.last_sent):
             return
-        data = self._entry.data
         async with self._lock:
             try:
-                await send_value(
-                    async_get_clientsession(self.hass), data[CONF_HOST], data[CONF_PORT],
-                    data[CONF_USERNAME], data[CONF_PASSWORD], item.uuid, format_value(value),
-                    verify_ssl=data.get(CONF_VERIFY_SSL, True),
-                )
-            except (CannotConnect, InvalidAuth) as err:
+                await send_value(self._entry.runtime_data.live, item.uuid, format_value(value))
+            except LoxoneError as err:
                 if item.last_error != str(err):
                     _LOGGER.warning("Sending %s to %s failed: %s", item.entity_id, item.title, err)
                 item.last_error = str(err)
