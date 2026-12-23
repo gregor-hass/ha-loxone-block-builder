@@ -226,3 +226,16 @@ rebuild it (the lox tool documents this; smartmacherei only stamps `lastModified
 objects are not app controls). After an upload the app shows a new block only after a
 save from Loxone Config. Writing the Wallbox2 entry ourselves is a possible next step.
 
+## Link instead of create (0.7.1-pre.1)
+
+Blocks are built in Loxone Config. The dialog links an existing block (picked from the
+structure's controls of the type; `uuidAction` is the block's `U` in the program) and
+`generator.link()` feeds the chosen inputs: per input a VirtualIn `<block> <suffix>`
+(blueprint pattern for format 179, else a program VI), an InputRef left of the block
+level with the input, and `<In Input=ref.AQ>` on the connector. Whatever fed that
+connector before is removed and reported (`result.disconnected`), shown on the result and
+upload pages. Existing `<block> <suffix>` VIs and refs are reused; an unchanged link gives
+no package. Only the block element is re-serialized (ElementTree writes ` />` like
+Loxone Config); everything else is kept byte for byte. The create-a-block code (copy and
+blueprint) was removed; `blueprints.WALLBOX` remains as a realistic block for tests.
+

@@ -16,10 +16,11 @@ from custom_components.loxone_block_builder.program import check_archive
 
 from .test_generator_real_shape import PATTERNS
 from .test_program import _archive
+from .test_link import FULL
 
 
-def _fake_program():
-    raw = _archive(PATTERNS)
+def _fake_program(xml=None):
+    raw = _archive(xml or PATTERNS)
     result, xml = check_archive("sps_1.zip", raw)
 
     async def fake(hass, data):
@@ -29,6 +30,8 @@ def _fake_program():
     return patch("custom_components.loxone_block_builder.block_flow.async_check_program", fake)
 
 from .conftest import LOGIN
+
+BLOCK = "aaaaaaaa-0000-0040-ffffffffffffffff"
 
 
 async def _setup(hass: HomeAssistant) -> MockConfigEntry:
@@ -85,7 +88,7 @@ async def test_generation_error_is_reported(hass: HomeAssistant, mock_fetch) -> 
         (entry.entry_id, "block"), context={"source": SOURCE_USER}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"block_type": "wallbox", "name": "Broken", "room": "Garage"}
+        result["flow_id"], {"block_uuid": BLOCK}
     )
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
@@ -140,7 +143,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "block"
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {"block_type": "wallbox", "name": "Wallbox HA", "room": "Carport", "category": "Energy"},
+        {"block_uuid": BLOCK},
     )
     assert result["step_id"] == "inputs"
 
@@ -168,9 +171,10 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert report.startswith("## ✅ Changed program ready"), report
     assert "✅ Read the current program `sps_1.zip`" in report
     assert "No backup made" in report
-    assert "VirtualIn (digital): Wallbox HA Vc" in report and "/api/loxone_block_builder/download/" in report
+    assert "VirtualIn (digital): Wallbox Vc" in report and "/api/loxone_block_builder/download/" in report
+    assert "disconnected in the changed program" in report and "Cp (input power): was fed by Wallbox_Cp" in report
     assert "Nothing was written to the Miniserver" in report
-    assert "save **Wallbox HA** as a draft" in report
+    assert "save **Wallbox** as a draft" in report
     assert result["type"] is FlowResultType.MENU and result["menu_options"] == ["finish", "apply"]
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "finish"}
@@ -179,7 +183,8 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     await hass.async_block_till_done()
 
     (subentry,) = [s for s in entry.subentries.values() if s.subentry_type == "block"]
-    assert subentry.title == "Wallbox HA"
+    assert subentry.title == "Wallbox"
+    assert subentry.data["block_uuid"] == BLOCK
     assert subentry.data["room"] == {"uuid": "room-carport", "name": "Carport"}
     assert subentry.data["inputs"] == {"vc": "binary_sensor.car", "cp": "sensor.power", "mr": "sensor.energy"}
     assert subentry.data["status"] == "draft"
@@ -190,36 +195,30 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     registry = dr.async_get(hass)
     hub = registry.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
     block = registry.async_get_device(identifiers={(DOMAIN, subentry.subentry_id)})
-    assert block.via_device_id == hub.id and block.name == "Wallbox HA"
+    assert block.via_device_id == hub.id and block.name == "Wallbox"
 
-    # Same name again is refused
+    # The same block cannot be linked twice
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "block"), context={"source": SOURCE_USER}
     )
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"block_type": "wallbox", "name": "wallbox ha", "room": "Garage"}
-    )
-    assert result["errors"] == {"name": "name_exists"}
+    options = result["data_schema"].schema["block_uuid"].config["options"]
+    assert options == [{"value": BLOCK, "label": "Wallbox (Carport) · linked to another entry"}]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"block_uuid": BLOCK})
+    assert result["errors"] == {"block_uuid": "block_linked"}
 
-    # Edit: new room typed by hand, drop Mr
+    # Edit: drop Mr
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "block"),
         context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry.subentry_id},
     )
     assert result["step_id"] == "edit"
     shown = {k.schema: k.description for k in result["data_schema"].schema}
-    assert shown["room"]["suggested_value"] == "Carport"
-    assert shown["category"]["suggested_value"] == "Energy"
-    room_options = result["data_schema"].schema["room"].config["options"]
-    assert {"value": "Carport", "label": "Carport"} in room_options
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"block_type": "wallbox", "name": "Wallbox HA", "room": "Driveway"}
-    )
+    assert shown["block_uuid"]["suggested_value"] == BLOCK
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"block_uuid": BLOCK})
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
     )
     result = await _loxone_charging(hass, result)
-    assert "(new room)" in result["description_placeholders"]["summary"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     result = await _generate(hass, result["flow_id"], backup_first=True)
     report = result["description_placeholders"]["report"]
@@ -232,7 +231,6 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     await hass.async_block_till_done()
 
     subentry = entry.subentries[subentry.subentry_id]
-    assert subentry.data["room"] == {"uuid": None, "name": "Driveway"}
     assert "mr" not in subentry.data["inputs"]
 
 
@@ -275,7 +273,7 @@ async def _to_result_menu(hass: HomeAssistant, entry):
         (entry.entry_id, "block"), context={"source": SOURCE_USER}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"block_type": "wallbox", "name": "Wallbox HA", "room": "Carport"}
+        result["flow_id"], {"block_uuid": BLOCK}
     )
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
@@ -322,7 +320,7 @@ async def test_apply_needs_the_box_ticked(hass: HomeAssistant, mock_fetch) -> No
     assert len(calls) == 1 and calls[0].base_name == "sps_1.zip" and calls[0].archive
     assert result["step_id"] == "applied"
     assert result["description_placeholders"]["report"].startswith("## ✅ Uploaded and running")
-    assert "does not show the new block yet" in result["description_placeholders"]["report"]
+    assert "LoxAPP3.json" in result["description_placeholders"]["report"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["status"] == "applied"
@@ -423,7 +421,7 @@ async def _to_charging(hass: HomeAssistant, entry, name="Wallbox HA"):
         (entry.entry_id, "block"), context={"source": SOURCE_USER}
     )
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"block_type": "wallbox", "name": name, "room": "Carport"}
+        result["flow_id"], {"block_uuid": BLOCK}
     )
     return await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
@@ -451,10 +449,10 @@ async def test_charging_home_assistant_control(hass: HomeAssistant, mock_fetch) 
     assert "Home Assistant control" in summary and "input_number.limit" in summary
     assert "Car charging mode" in summary
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
-    result = await _generate(hass, result["flow_id"], backup_first=False)
+    result = await _generate(hass, result["flow_id"], backup_first=False, program=_fake_program(FULL))
     report = result["description_placeholders"]["report"]
     assert "Charging modes set: 1: Home Assistant" in report, report
-    assert "Wallbox HA Limit" in report and "Wallbox HA HA mode" in report
+    assert "Wallbox Limit" in report and "Wallbox HA mode" in report
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "finish"}
     )
@@ -481,5 +479,18 @@ async def test_charging_loxone_modes(hass: HomeAssistant, mock_fetch) -> None:
     assert result["step_id"] == "confirm"
     assert "1: Fast, 2: Solar" in result["description_placeholders"]["summary"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
-    result = await _generate(hass, result["flow_id"], backup_first=False)
+    result = await _generate(hass, result["flow_id"], backup_first=False, program=_fake_program(FULL))
     assert "Charging modes set: 1: Fast, 2: Solar" in result["description_placeholders"]["report"]
+
+
+async def test_preflight_reports_an_unreachable_miniserver(hass: HomeAssistant, mock_fetch) -> None:
+    from custom_components.loxone_block_builder.miniserver import CannotConnect
+    from custom_components.loxone_block_builder.program_access import async_preflight
+
+    async def down(*args, **kwargs):
+        raise CannotConnect("timeout")
+
+    with patch("custom_components.loxone_block_builder.program_access.fetch_bytes", down):
+        result = await async_preflight(hass, {**LOGIN, "host": "https://dns.loxonecloud.com/X"})
+    assert not result.ready
+    assert ("Miniserver reachable", "fail") in [(c.label, c.status) for c in result.checks]

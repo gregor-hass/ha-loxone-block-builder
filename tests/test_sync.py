@@ -19,12 +19,16 @@ from custom_components.loxone_block_builder.sync import (
 )
 
 from .conftest import LOGIN
-from .test_generator_real_shape import _run_values
+from .test_generator_real_shape import PATTERNS, VALUES, u
+from .test_program import _archive
 
 
 def _program() -> bytes:
-    """A program with the virtual inputs "Wallbox HA Vc" and "Wallbox HA Cp"."""
-    _, xml = check_archive("sps_new.zip", _run_values().archive)
+    """A program whose Wallbox is linked: virtual inputs "Wallbox Vc" and "Wallbox Cp"."""
+    from custom_components.loxone_block_builder.generator import link
+
+    result = link(_archive(PATTERNS), block_uuid=u(0x40), program_type="Wallbox", value_inputs=VALUES)
+    _, xml = check_archive("sps_new.zip", result.archive)
     return xml
 
 
@@ -48,25 +52,25 @@ def test_format_value() -> None:
 
 
 def test_find_virtual_inputs() -> None:
-    found = find_virtual_inputs(_program(), ["Wallbox HA Vc", "Wallbox HA Cp", "Wallbox HA Mr"])
-    assert found["Wallbox HA Vc"] and found["Wallbox HA Cp"]
-    assert found["Wallbox HA Vc"] != found["Wallbox HA Cp"]
-    assert found["Wallbox HA Mr"] is None
+    found = find_virtual_inputs(_program(), ["Wallbox Vc", "Wallbox Cp", "Wallbox Mr"])
+    assert found["Wallbox Vc"] and found["Wallbox Cp"]
+    assert found["Wallbox Vc"] != found["Wallbox Cp"]
+    assert found["Wallbox Mr"] is None
 
 
 def test_block_sync_resolve() -> None:
     sync = BlockSync.from_data(
-        "Wallbox HA", WALLBOX, {"inputs": {"vc": "binary_sensor.car", "cp": "sensor.p", "mr": "sensor.e"}}
+        "Wallbox", WALLBOX, {"inputs": {"vc": "binary_sensor.car", "cp": "sensor.p", "mr": "sensor.e"}}
     )
     problems = sync.resolve(_program())
-    assert [i.title for i in sync.inputs] == ["Wallbox HA Vc", "Wallbox HA Cp", "Wallbox HA Mr"]
-    assert len(problems) == 1 and "Wallbox HA Mr" in problems[0]
+    assert [i.title for i in sync.inputs] == ["Wallbox Vc", "Wallbox Cp", "Wallbox Mr"]
+    assert len(problems) == 1 and "Wallbox Mr" in problems[0]
 
 
 async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
     """Off by default; when on, sends only to the generated inputs and follows changes."""
     xml = _program()
-    uuids = find_virtual_inputs(xml, ["Wallbox HA Vc", "Wallbox HA Cp"])
+    uuids = find_virtual_inputs(xml, ["Wallbox Vc", "Wallbox Cp"])
     sent: list[tuple[str, str]] = []
 
     async def fake_check(hass, data):
@@ -80,8 +84,8 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN, version=3, title="Test Miniserver", unique_id="TEST0000SERIAL", data=LOGIN,
         subentries_data=[ConfigSubentryData(
-            subentry_type="block", title="Wallbox HA", unique_id=None,
-            data={"block_type": "wallbox", "name": "Wallbox HA", "status": "draft",
+            subentry_type="block", title="Wallbox", unique_id=None,
+            data={"block_type": "wallbox", "name": "Wallbox", "status": "draft",
                   "inputs": {"vc": "binary_sensor.car", "cp": "sensor.p"}},
         )],
     )
@@ -98,12 +102,12 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
 
         await hass.services.async_call("switch", "turn_on", {"entity_id": switch_id}, blocking=True)
         await hass.async_block_till_done()
-        assert sent == [(uuids["Wallbox HA Vc"], "1"), (uuids["Wallbox HA Cp"], "3.7")]
+        assert sent == [(uuids["Wallbox Vc"], "1"), (uuids["Wallbox Cp"], "3.7")]
 
         hass.states.async_set("sensor.p", "11000", {"unit_of_measurement": "W"})
         hass.states.async_set("sensor.p", "11000", {"unit_of_measurement": "W", "x": 1})  # same value
         await hass.async_block_till_done()
-        assert sent[-1] == (uuids["Wallbox HA Cp"], "11") and len(sent) == 3
+        assert sent[-1] == (uuids["Wallbox Cp"], "11") and len(sent) == 3
         attrs = hass.states.get(switch_id).attributes
         assert attrs["cp"]["last_sent"] == 11.0 and attrs["cp"]["error"] is None
 
@@ -119,10 +123,10 @@ def test_home_assistant_charging_feeds_limit_and_mode() -> None:
         "inputs": {"vc": "binary_sensor.car"},
         "charging": {"control": "home_assistant", "limit": "number.limit"},
     }
-    sync = BlockSync.from_data("Wallbox HA", WALLBOX, data)
+    sync = BlockSync.from_data("Wallbox", WALLBOX, data)
     assert [(i.title, i.entity_id, i.kind) for i in sync.inputs] == [
-        ("Wallbox HA Vc", "binary_sensor.car", "binary"),
-        ("Wallbox HA Limit", "number.limit", "power_limit"),
-        ("Wallbox HA HA mode", "", "constant"),
+        ("Wallbox Vc", "binary_sensor.car", "binary"),
+        ("Wallbox Limit", "number.limit", "power_limit"),
+        ("Wallbox HA mode", "", "constant"),
     ]
     assert convert("constant", None) == 1.0

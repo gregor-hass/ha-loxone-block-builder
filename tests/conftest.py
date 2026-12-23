@@ -14,7 +14,7 @@ STRUCTURE = {
     },
     "cats": {"cat-energy": {"name": "Energy", "uuid": "cat-energy"}},
     "controls": {
-        "wb-1": {"name": "Wallbox", "type": "Wallbox2", "room": "room-carport", "cat": "cat-energy"}
+        "aaaaaaaa-0000-0040-ffffffffffffffff": {"name": "Wallbox", "type": "Wallbox2", "room": "room-carport", "cat": "cat-energy"}
     },
 }
 

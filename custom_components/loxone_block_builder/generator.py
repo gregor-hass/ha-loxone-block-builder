@@ -1,16 +1,10 @@
-"""Generate a changed program: add a block. Offline.
+"""Change a program offline: feed an existing block from Home Assistant.
 
-Two ways, the first one preferred:
-
-- Blueprint: for a known object format (blueprints.FORMATS) the block and its virtual
-  inputs are built from the built-in blueprints (blueprints.py); no hand-built block
-  is needed.
-- Copy (fallback): the program contains a block of the same type built in Loxone
-  Config (the template). We copy it (and, without value inputs, the objects wired to
-  it), give every copied object a new UUID, rename it and move it to the draft's room
-  and category.
-
-Either way the Document is re-stamped. Nothing here talks to the Miniserver.
+The block is built in Loxone Config. link() feeds its chosen inputs from virtual inputs
+("<block> <suffix>", one per input, with an input reference on the block's page),
+disconnecting whatever fed those inputs before, and can name its charging modes.
+Nothing else in the program changes; the Document is re-stamped. Nothing here talks to
+the Miniserver.
 """
 
 from __future__ import annotations
@@ -33,8 +27,6 @@ from .program import (
     decode_loxcc,
     encode_loxcc,
     is_loxcc,
-    referenced_objects,
-    wired_objects,
 )
 
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{16}$")
@@ -63,6 +55,7 @@ class GenerateResult:
     checks: dict[str, bool] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    disconnected: list[str] = field(default_factory=list)  # inputs whose old wiring was removed
     archive: bytes | None = None  # the changed program archive (sps_new.zip)
     project: bytes | None = None  # the changed project for Loxone Config (.Loxone)
 
@@ -84,35 +77,9 @@ def identities(root: ET.Element) -> Counter:
     return ids
 
 
-def _wired(root: ET.Element, block: ET.Element) -> list[ET.Element]:
-    return wired_objects(root, block)
-
-
 def _page_of(root: ET.Element, obj: ET.Element) -> ET.Element | None:
     """The element that holds obj (its page in Loxone Config), if any."""
     return next((parent for parent in root.iter() if obj in list(parent)), None)
-
-
-def _below(objects: list[ET.Element], page: ET.Element | None = None) -> int:
-    """How far to move copies down so they sit below everything on their page."""
-
-    def box(items) -> tuple[list[int], list[int]]:
-        tops, bottoms = [], []
-        for obj in items:
-            try:
-                top, bottom = int(obj.get("Py", "")), int(obj.get("Py2", ""))
-            except ValueError:
-                continue
-            tops.append(top)
-            bottoms.append(bottom)
-        return tops, bottoms
-
-    tops, bottoms = box(objects)
-    if not tops:
-        return 0
-    if page is not None:
-        bottoms += box(c for c in page.iter("C") if c is not page)[1]
-    return max(bottoms) - min(tops) + 480  # 480 = some space between the groups
 
 
 _TAG = re.compile(rb"<(/?)C\b[^>]*?(/?)>", re.S)
@@ -151,136 +118,6 @@ def _stamp(text: bytes) -> bytes:
     return text[: match.start()] + tag + text[match.end() :]
 
 
-def add_block(
-    xml: bytes,
-    *,
-    control_type: str,
-    template_uuid: str | None = None,
-    template_room: str | None,
-    template_cat: str | None,
-    name: str,
-    room_uuid: str | None,
-    cat_uuid: str | None,
-    value_inputs: list[ValueInput] | None = None,
-    modes: list[str] | None = None,
-) -> tuple[bytes, GenerateResult]:
-    """Return new program XML with a copy of the template block added.
-
-    With value_inputs, only the block is copied; its inputs are fed by new virtual
-    inputs (modelled on ones in the program) through input references on the page.
-    Without, the objects wired to the template are copied with it.
-    """
-    result = GenerateResult()
-    root = ET.fromstring(xml)
-    if value_inputs is not None and object_format(root) in blueprints.FORMATS:
-        blueprint = blueprints.block(control_type)
-        if blueprint is not None:
-            return _add_from_blueprint(
-                xml, root, blueprint, control_type=control_type, template_uuid=template_uuid,
-                name=name, room_uuid=room_uuid, cat_uuid=cat_uuid, value_inputs=value_inputs,
-                modes=modes,
-            )
-    if modes is not None:
-        result.warnings.append(
-            "The charging modes were not set: the block is a copy of your hand-built block "
-            "and keeps its modes. Set them in Loxone Config."
-        )
-    # The block the Loxone app shows has the same ID in the program; use it if present.
-    by_id = [c for c in root.iter("C") if template_uuid and c.get("U") == template_uuid]
-    templates = by_id or [c for c in root.iter("C") if c.get("Type") == control_type]
-    if not templates:
-        raise ProgramError(
-            f"No {control_type} block in the program to copy. Build one by hand in Loxone "
-            "Config first; it is used as the template."
-        )
-    template = templates[0]
-    if by_id and template.get("Type") != control_type:
-        result.warnings.append(
-            f"The template found by its ID is of type {template.get('Type')}, "
-            f"expected {control_type}."
-        )
-    if any(c.get("Title") == name for c in root.iter("C")):
-        raise ProgramError(f"An object named {name!r} already exists in the program")
-    template_title = template.get("Title") or ""
-    if value_inputs is not None:
-        originals = [template]
-    else:
-        wired = _wired(root, template)
-        # An input reference on the page points to a virtual input in the Periphery
-        # tree; the copy gets its own virtual input, so the blocks do not share a value.
-        originals = [template, *wired, *referenced_objects(root, wired)]
-
-    # One new UUID per UUID owned by a copied object; the same mapping is applied to
-    # every reference inside the copies, so the copies are wired to each other.
-    mapping: dict[str, str] = {}
-    for original in originals:
-        for el in original.iter():
-            u = el.get("U")
-            if u and UUID_RE.match(u):
-                mapping.setdefault(u, new_uuid())
-            # The IDs of a block's status values (shown in the app) belong to it too.
-            for state in (el.get("SpStates") or "").split(","):
-                if UUID_RE.match(state):
-                    mapping.setdefault(state, new_uuid())
-    offset = _below(originals, _page_of(root, template))
-    swap = {}
-    if template_room and room_uuid:
-        swap[template_room] = room_uuid
-    if template_cat and cat_uuid:
-        swap[template_cat] = cat_uuid
-
-    insertions: list[tuple[int, bytes]] = []
-    for original in originals:
-        clone = copy.deepcopy(original)
-        for el in clone.iter():
-            for attr, value in list(el.attrib.items()):
-                if value in mapping:
-                    el.set(attr, mapping[value])
-                elif value in swap:
-                    el.set(attr, swap[value])
-                elif "," in value:
-                    parts = value.split(",")
-                    if any(part in mapping for part in parts):
-                        el.set(attr, ",".join(mapping.get(part, part) for part in parts))
-        for attr in ("Py", "Py2"):
-            if (value := clone.get(attr)) and value.lstrip("-").isdigit():
-                clone.set(attr, str(int(value) + offset))
-        if original is template and value_inputs is not None:
-            vi_insertions = _feed_from_virtual_inputs(
-                root, xml, clone, value_inputs, name, control_type,
-                room=room_uuid or template_room, cat=cat_uuid or template_cat, result=result,
-            )
-            insertions += vi_insertions
-        title = clone.get("Title") or ""
-        if original is template:
-            clone.set("Title", name)
-        elif template_title and template_title in title:
-            clone.set("Title", title.replace(template_title, name, 1))
-        else:
-            clone.set("Title", f"{name} {title}".strip())
-        clone.tail = None
-        _, end_pos = _span(xml, original.get("U"))
-        insertions.append((end_pos, b"\n" + ET.tostring(clone, encoding="utf-8", xml_declaration=False)))
-        result.added.append(f"{clone.get('Type')}: {clone.get('Title')}")
-
-    if offset:
-        result.warnings.append(
-            "The new objects are placed below the lowest object on the template's page "
-            "in Loxone Config; move them where you want them."
-        )
-    if template_room and not room_uuid:
-        result.warnings.append("The room is new; the copy keeps the template's room for now.")
-    # Input references go on the page next to the new block (right after the template).
-    _, template_end = _span(xml, template.get("U"))
-    insertions = [(template_end if pos == -1 else pos, text) for pos, text in insertions]
-    # Insert from the end so earlier positions stay valid; the rest stays byte for byte.
-    new_xml = xml
-    for pos, fragment in sorted(insertions, key=lambda i: i[0], reverse=True):
-        new_xml = new_xml[:pos] + fragment + new_xml[pos:]
-    new_xml = _stamp(new_xml)
-    return new_xml, result
-
-
 # Page layout in Loxone Config units, as measured on hand-placed blocks (grid = 96).
 ROW_HEIGHT = 192  # one connector row; an input reference is one row high
 HEADER_HEIGHT = 288  # from a block's top edge to its first input row
@@ -306,138 +143,6 @@ def _vi_pattern(root: ET.Element, analog: bool) -> ET.Element | None:
     return found[0] if found else None
 
 
-def _feed_from_virtual_inputs(
-    root: ET.Element,
-    xml: bytes,
-    block: ET.Element,
-    value_inputs: list[ValueInput],
-    name: str,
-    control_type: str,
-    *,
-    room: str | None,
-    cat: str | None,
-    result: GenerateResult,
-    patterns: dict[bool, tuple[ET.Element, int]] | None = None,
-) -> list[tuple[int, bytes]]:
-    """Disconnect the block's inputs and feed the chosen ones from new virtual inputs.
-
-    The new virtual inputs are modelled on patterns: given (blueprint, where to insert)
-    per kind, else a virtual input of the program. Returns the text insertions.
-    """
-    for co in block.findall("Co"):
-        for link in co.findall("In"):
-            co.remove(link)
-        co.attrib.pop("Nc", None)
-    titles = {c.get("Title") for c in root.iter("C")}
-    numbers = [int(m.group(1)) for c in root.iter("C")
-               if (m := re.fullmatch(r"VI(\d+)", c.get("IName") or ""))]
-    next_number = max(numbers, default=0)
-    refs_by_target = {c.get("Ref"): c for c in root.iter("C") if c.get("Type") == "InputRef"}
-    block_x, block_y = int(block.get("Px", "0")), int(block.get("Py", "0"))
-    # The references go in the block's input order, one row each, starting level with
-    # the first input they feed (as Loxone Config draws them by hand).
-    order = [co.get("K") for co in block.findall("Co")]
-    value_inputs = sorted(
-        value_inputs, key=lambda v: order.index(v.connector) if v.connector in order else len(order)
-    )
-    first = next((order.index(v.connector) for v in value_inputs if v.connector in order), 0)
-    top = block_y + HEADER_HEIGHT + first * ROW_HEIGHT
-    insertions: list[tuple[int, bytes]] = []
-    for index, value in enumerate(value_inputs):
-        connector = block.find(f"Co[@K='{value.connector}']")
-        if connector is None:
-            raise ProgramError(f"The {control_type} block has no input {value.connector!r}")
-        if patterns is not None:
-            pattern, vi_pos = patterns[value.analog]
-        else:
-            pattern, vi_pos = _vi_pattern(root, value.analog), None
-        kind = "analog" if value.analog else "digital"
-        if pattern is None:
-            raise ProgramError(
-                f"No {kind} virtual input in the program to use as a pattern. Create one in "
-                "Loxone Config (Virtual Inputs), save the project to the Miniserver, then try again."
-            )
-        title = f"{name} {value.suffix}"
-        if title in titles:
-            raise ProgramError(f"An object named {title!r} already exists in the program")
-
-        # The virtual input: a copy of the pattern with new IDs and its own short name.
-        ids: dict[str, str] = {}
-        vi = copy.deepcopy(pattern)
-        for el in vi.iter():
-            if el.get("U"):
-                ids[el.get("U")] = new_uuid()
-                el.set("U", ids[el.get("U")])
-        next_number += 1
-        vi.set("Title", title)
-        vi.set("IName", f"VI{next_number}")
-        if value.analog:  # wide enough for meter readings; the pattern may limit to 100
-            vi.set("MinVal", "-1000000000")
-            vi.set("MaxVal", "1000000000")
-        io = vi.find("IoData")
-        if io is None:
-            io = ET.SubElement(vi, "IoData")
-        io.set("Visu", "false")  # a value from Home Assistant, not a control in the app
-        for attr, value_id in (("Pr", room), ("Cr", cat)):
-            if value_id:
-                io.set(attr, value_id)
-        vi.tail = None
-
-        # The input reference on the page: modelled on one that points to the pattern,
-        # else as Loxone Config 17 writes it (AI <- Q, I <- Qm).
-        x2, y = block_x - REF_GAP, top + index * ROW_HEIGHT
-        existing = refs_by_target.get(pattern.get("U"))
-        if existing is not None:
-            ref = copy.deepcopy(existing)
-            for el in ref.iter():
-                if el.get("U"):
-                    el.set("U", new_uuid())
-                for link in el.findall("In"):
-                    source = link.get("Input")
-                    if source not in ids:
-                        raise ProgramError("An input reference reads something other than its virtual input")
-                    link.set("Input", ids[source])
-        else:
-            outputs = {co.get("K"): co.get("U") for co in vi.findall("Co")}
-            if not {"Q", "Qm"} <= set(outputs):
-                raise ProgramError(f"The {kind} virtual input pattern has no Q/Qm outputs")
-            ref = ET.Element("C", {"Type": "InputRef", "V": block.get("V", ""), "U": new_uuid()})
-            for k, source in (("AI", "Q"), ("I", "Qm")):
-                co = ET.SubElement(ref, "Co", K=k, Nc="1", U=new_uuid())
-                ET.SubElement(co, "In", Input=outputs[source])
-            for k in ("AQ", "Q"):
-                ET.SubElement(ref, "Co", K=k, U=new_uuid())
-            ref.set("Cl", "0,0,0")
-            ref.set("Nio", "4")
-            ref.set("WF", "147456")
-            ref.set("LinkRefType", "71")
-        ref.set("Title", title)
-        ref.set("Ref", vi.get("U"))
-        width = int(ref.get("Px2", "0")) - int(ref.get("Px", "0")) if ref.get("Px") else 2112
-        height = ROW_HEIGHT
-        ref.set("Px", str(x2 - width))
-        ref.set("Py", str(y))
-        ref.set("Px2", str(x2))
-        ref.set("Py2", str(y + height))
-        ref.tail = None
-        ref_out = ref.find("Co[@K='AQ']")
-        if ref_out is None:
-            raise ProgramError("The input reference has no AQ output")
-
-        # The block input reads the reference's output (as Loxone Config wires it).
-        ET.SubElement(connector, "In", Input=ref_out.get("U"))
-        connector.set("Nc", "1")
-
-        if vi_pos is None:
-            _, vi_pos = _span(xml, pattern.get("U"))
-        insertions.append((vi_pos, b"\n" + ET.tostring(vi, encoding="utf-8")))
-        insertions.append((-1, b"\n" + ET.tostring(ref, encoding="utf-8")))
-        result.added.append(f"VirtualIn ({kind}): {title}")
-        result.added.append(f"InputRef: {title}")
-        titles.add(title)
-    return insertions
-
-
 def object_format(root: ET.Element) -> str | None:
     """The program's object format: the most common V of its objects (not the Document)."""
     versions = Counter(c.get("V") for c in root.iter("C") if c.get("Type") != "Document" and c.get("V"))
@@ -450,37 +155,6 @@ def _inner_end(xml: bytes, object_uuid: str) -> int:
     if not xml[start:end].endswith(b"</C>"):
         raise ProgramError(f"Object {object_uuid} has no children to add to")
     return end - len(b"</C>")
-
-
-def _fresh_ids(element: ET.Element) -> None:
-    """New IDs for an element from a blueprint (objects, connectors, status values)."""
-    for el in element.iter():
-        if (u := el.get("U")) and UUID_RE.match(u):
-            el.set("U", new_uuid())
-        if el.get("SpStates"):
-            el.set("SpStates", ",".join(new_uuid() for _ in el.get("SpStates").split(",")))
-
-
-def _choose_page(root: ET.Element, room_uuid: str | None, template_uuid: str | None, control_type: str):
-    """The page for a new block: named like its room, else a template's page, else the first."""
-    pages = [c for c in root.iter("C") if c.get("Type") == "Page"]
-    if not pages:
-        raise ProgramError("The program has no page to put the block on")
-    room = next((c for c in root.iter("C") if room_uuid and c.get("U") == room_uuid), None)
-    if room is not None:
-        named = [p for p in pages if p.get("Title") == room.get("Title")]
-        if named:
-            return named[0], f"the page {named[0].get('Title')!r} (same name as the room)"
-    templates = [c for c in root.iter("C") if (template_uuid and c.get("U") == template_uuid)
-                 or c.get("Type") == control_type]
-    for template in templates:
-        page = _page_of(root, template)
-        if page is not None and page.get("Type") == "Page":
-            return page, f"the page {page.get('Title')!r} (where a {control_type} block already is)"
-    return pages[0], f"the first page {pages[0].get('Title')!r}"
-
-
-BLUEPRINT_X = 4032  # left edge of a new block; leaves room for its input references
 
 
 def set_modes(block: ET.Element, names: list[str], result: GenerateResult) -> None:
@@ -498,76 +172,9 @@ def set_modes(block: ET.Element, names: list[str], result: GenerateResult) -> No
     result.warnings.append(f"Charging modes set: {shown}.")
 
 
-def _add_from_blueprint(
-    xml: bytes,
-    root: ET.Element,
-    block: ET.Element,
-    *,
-    control_type: str,
-    template_uuid: str | None,
-    name: str,
-    room_uuid: str | None,
-    cat_uuid: str | None,
-    value_inputs: list[ValueInput],
-    modes: list[str] | None = None,
-) -> tuple[bytes, GenerateResult]:
-    """Add a block built from its blueprint, fed by new virtual inputs."""
-    result = GenerateResult()
-    if any(c.get("Title") == name for c in root.iter("C")):
-        raise ProgramError(f"An object named {name!r} already exists in the program")
-    page, where = _choose_page(root, room_uuid, template_uuid, control_type)
-    _fresh_ids(block)
-    block.set("Title", name)
-    if modes is not None:
-        set_modes(block, modes, result)
-    io = block.find("IoData")
-    if io is None:
-        io = ET.SubElement(block, "IoData", Visu="true")
-    for attr, value in (("Pr", room_uuid), ("Cr", cat_uuid)):
-        if value:
-            io.set(attr, value)
-    # Below everything on the page, on the 96 grid.
-    bottoms = [int(c.get("Py2")) for c in page.iter("C") if c is not page and (c.get("Py2") or "").lstrip("-").isdigit()]
-    top = -(-(max(bottoms) + 480) // 96) * 96 if bottoms else 480
-    width = int(block.get("Px2")) - int(block.get("Px"))
-    height = int(block.get("Py2")) - int(block.get("Py"))
-    block.set("Px", str(BLUEPRINT_X))
-    block.set("Py", str(top))
-    block.set("Px2", str(BLUEPRINT_X + width))
-    block.set("Py2", str(top + height))
-
-    caption = next((c for c in root.iter("C") if c.get("Type") == "VirtualInCaption"), None)
-    patterns = None
-    if caption is not None and caption.get("U"):
-        position = _inner_end(xml, caption.get("U"))
-        patterns = {kind: (blueprints.virtual_input(kind), position) for kind in (False, True)}
-    else:
-        result.warnings.append(
-            "The program has no virtual input folder; the new virtual inputs are modelled on "
-            "ones in the program instead."
-        )
-    insertions = _feed_from_virtual_inputs(
-        root, xml, block, value_inputs, name, control_type,
-        room=room_uuid, cat=cat_uuid, result=result, patterns=patterns,
-    )
-    block.tail = None
-    page_end = _inner_end(xml, page.get("U"))
-    insertions.append((page_end, b"\n" + ET.tostring(block, encoding="utf-8")))
-    insertions = [(page_end if pos == -1 else pos, text) for pos, text in insertions]
-    result.added.append(f"{control_type}: {name}")
-    result.warnings.append(
-        f"Built from the built-in {control_type} blueprint (no hand-built block needed) and "
-        f"placed on {where}, below the other objects; move it where you want it."
-    )
-    if not room_uuid:
-        result.warnings.append("The room is new; the block has no room until you set one in Loxone Config.")
-    new_xml = xml
-    for pos, fragment in sorted(insertions, key=lambda i: i[0], reverse=True):
-        new_xml = new_xml[:pos] + fragment + new_xml[pos:]
-    return _stamp(new_xml), result
-
-
-def verify_xml(original: bytes, changed: bytes, result: GenerateResult) -> None:
+def verify_xml(
+    original: bytes, changed: bytes, result: GenerateResult, require_added: bool = True
+) -> None:
     """Checks on the changed XML that need no Loxone Config."""
 
     def check(label: str, passed: bool, problem: str) -> None:
@@ -587,7 +194,10 @@ def verify_xml(original: bytes, changed: bytes, result: GenerateResult) -> None:
     check("no_duplicate_ids", not duplicated, f"{len(duplicated)} IDs occur more than once")
     old_c = sum(1 for _ in old_root.iter("C"))
     new_c = sum(1 for _ in new_root.iter("C"))
-    check("objects_added", new_c > old_c, "No objects were added")
+    if require_added:
+        check("objects_added", new_c > old_c, "No objects were added")
+    missing = set(before) - set(after)
+    check("nothing_removed", not missing, f"{len(missing)} objects of the program are missing")
     # Every UUID referenced by an attribute other than U must exist as a U somewhere,
     # unless it was already unresolved in the original (room/category ids etc. live
     # in other files).
@@ -618,34 +228,8 @@ def build_archive(original_raw: bytes, member: str, new_xml: bytes) -> bytes:
     return out.getvalue()
 
 
-def generate(
-    raw: bytes,
-    *,
-    control_type: str,
-    template_uuid: str | None = None,
-    template_room: str | None,
-    template_cat: str | None,
-    name: str,
-    room_uuid: str | None,
-    cat_uuid: str | None,
-    value_inputs: list[ValueInput] | None = None,
-    modes: list[str] | None = None,
-) -> GenerateResult:
-    """Full offline run: check original, add block, verify, repack, re-check."""
-    original_check, xml = check_archive("original", raw)
-    if xml is None or not original_check.ok:
-        result = GenerateResult(problems=["Original program: " + p for p in original_check.problems])
-        return result
-    try:
-        new_xml, result = add_block(
-            xml, control_type=control_type, template_uuid=template_uuid, template_room=template_room,
-            template_cat=template_cat, name=name, room_uuid=room_uuid, cat_uuid=cat_uuid,
-            value_inputs=value_inputs, modes=modes,
-        )
-    except ProgramError as err:
-        return GenerateResult(problems=[str(err)])
-    result.warnings = original_check.warnings + result.warnings
-    verify_xml(xml, new_xml, result)
+def _package(raw: bytes, original_check, new_xml: bytes, result: GenerateResult) -> GenerateResult:
+    """Repack the changed program like the original and check it reads back identically."""
     if result.problems:
         return result
     if is_loxcc(raw):
@@ -670,3 +254,194 @@ def generate(
         result.archive = archive
         result.project = b"\xef\xbb\xbf" + new_xml
     return result
+
+
+# ---- link an existing block (built in Loxone Config) -------------------------
+
+
+def find_blocks(xml: bytes, program_type: str) -> list[dict[str, str]]:
+    """Blocks of a type in the program: [{uuid, name}] (for the dialog)."""
+    root = ET.fromstring(xml)
+    return [
+        {"uuid": c.get("U"), "name": c.get("Title") or c.get("U")}
+        for c in root.iter("C") if c.get("Type") == program_type and c.get("U")
+    ]
+
+
+def link_block(
+    xml: bytes,
+    *,
+    block_uuid: str,
+    program_type: str,
+    value_inputs: list[ValueInput],
+    modes: list[str] | None = None,
+) -> tuple[bytes, GenerateResult]:
+    """Feed chosen inputs of an existing block from virtual inputs; nothing else changes.
+
+    Only the chosen inputs are touched. One already fed by something else is
+    disconnected first (listed in result.disconnected). The block's own virtual inputs
+    ("<block> <suffix>") are reused when they exist, so linking again only adds what
+    is missing.
+    """
+    result = GenerateResult()
+    root = ET.fromstring(xml)
+    block = next((c for c in root.iter("C") if c.get("U") == block_uuid), None)
+    if block is None or block.get("Type") != program_type:
+        raise ProgramError(
+            "The block is not in the program on the Miniserver. Build it in Loxone Config "
+            "and save the project to the Miniserver, then try again."
+        )
+    name = block.get("Title") or ""
+    if not name:
+        raise ProgramError("The block has no name; give it one in Loxone Config")
+    page = _page_of(root, block)
+    if page is None:
+        raise ProgramError("The block is not on a page")
+    owner = {co.get("U"): c for c in root.iter("C") for co in c.findall("Co") if co.get("U")}
+    vis = {c.get("Title"): c for c in root.iter("C") if c.get("Type") == "VirtualIn"}
+    refs = {c.get("Ref"): c for c in root.iter("C") if c.get("Type") == "InputRef"}
+    io = block.find("IoData")
+    room = io.get("Pr") if io is not None else None
+    cat = io.get("Cr") if io is not None else None
+    numbers = [int(m.group(1)) for c in root.iter("C")
+               if (m := re.fullmatch(r"VI(\d+)", c.get("IName") or ""))]
+    next_number = max(numbers, default=0)
+
+    caption = next((c for c in root.iter("C") if c.get("Type") == "VirtualInCaption"), None)
+    use_blueprints = object_format(root) in blueprints.FORMATS and caption is not None
+    caption_end = _inner_end(xml, caption.get("U")) if use_blueprints else None
+    page_end = _inner_end(xml, page.get("U"))
+    block_x, block_y = int(block.get("Px", "0")), int(block.get("Py", "0"))
+    order = [co.get("K") for co in block.findall("Co")]
+    insertions: list[tuple[int, bytes]] = []
+    changed = False
+
+    for value in value_inputs:
+        connector = block.find(f"Co[@K='{value.connector}']")
+        if connector is None:
+            raise ProgramError(f"The block has no input {value.connector!r}")
+        title = f"{name} {value.suffix}"
+        kind = "analog" if value.analog else "digital"
+        vi = vis.get(title)
+        ref = refs.get(vi.get("U")) if vi is not None else None
+        ref_out = ref.find("Co[@K='AQ']") if ref is not None else None
+        feeding = [link.get("Input") for link in connector.findall("In")]
+        if ref_out is not None and feeding == [ref_out.get("U")]:
+            result.warnings.append(f"{value.suffix} is already linked to {title}; kept.")
+            continue
+        if feeding:
+            sources = []
+            for source in feeding:
+                obj = owner.get(source)
+                sources.append((obj.get("Title") or obj.get("Type")) if obj is not None else source)
+            result.disconnected.append(f"{value.suffix} (input {value.connector}): was fed by {', '.join(sources)}")
+            for link in connector.findall("In"):
+                connector.remove(link)
+        changed = True
+
+        if vi is None:
+            if use_blueprints:
+                pattern, vi_pos = blueprints.virtual_input(value.analog), caption_end
+            else:
+                pattern = _vi_pattern(root, value.analog)
+                if pattern is None:
+                    raise ProgramError(
+                        f"No {kind} virtual input in the program to use as a pattern. Create "
+                        "one in Loxone Config, save the project to the Miniserver, then try again."
+                    )
+                _, vi_pos = _span(xml, pattern.get("U"))
+            vi = copy.deepcopy(pattern)
+            for el in vi.iter():
+                if el.get("U"):
+                    el.set("U", new_uuid())
+            next_number += 1
+            vi.set("Title", title)
+            vi.set("IName", f"VI{next_number}")
+            if value.analog:
+                vi.set("MinVal", "-1000000000")
+                vi.set("MaxVal", "1000000000")
+            vio = vi.find("IoData")
+            if vio is None:
+                vio = ET.SubElement(vi, "IoData")
+            vio.set("Visu", "false")
+            for attr, value_id in (("Pr", room), ("Cr", cat)):
+                if value_id:
+                    vio.set(attr, value_id)
+            vi.tail = None
+            insertions.append((vi_pos, b"\n" + ET.tostring(vi, encoding="utf-8")))
+            result.added.append(f"VirtualIn ({kind}): {title}")
+            vis[title] = vi
+
+        if ref is None:
+            outputs = {co.get("K"): co.get("U") for co in vi.findall("Co")}
+            if not {"Q", "Qm"} <= set(outputs):
+                raise ProgramError(f"The virtual input {title} has no Q/Qm outputs")
+            ref = ET.Element("C", {"Type": "InputRef", "V": block.get("V", ""), "U": new_uuid()})
+            for k, source in (("AI", "Q"), ("I", "Qm")):
+                co = ET.SubElement(ref, "Co", K=k, Nc="1", U=new_uuid())
+                ET.SubElement(co, "In", Input=outputs[source])
+            for k in ("AQ", "Q"):
+                ET.SubElement(ref, "Co", K=k, U=new_uuid())
+            row = order.index(value.connector)
+            x2, y = block_x - REF_GAP, block_y + HEADER_HEIGHT + row * ROW_HEIGHT
+            for attr, val in (("Title", title), ("Ref", vi.get("U")), ("Cl", "0,0,0"),
+                              ("Nio", "4"), ("WF", "147456"), ("LinkRefType", "71"),
+                              ("Px", str(x2 - 2112)), ("Py", str(y)), ("Px2", str(x2)),
+                              ("Py2", str(y + ROW_HEIGHT))):
+                ref.set(attr, val)
+            insertions.append((page_end, b"\n" + ET.tostring(ref, encoding="utf-8")))
+            result.added.append(f"InputRef: {title}")
+            ref_out = ref.find("Co[@K='AQ']")
+            refs[vi.get("U")] = ref
+        ET.SubElement(connector, "In", Input=ref_out.get("U"))
+        connector.set("Nc", "1")
+
+    if modes is not None:
+        before = [m.get("N") for m in block.iter("Mode")]
+        set_modes(block, modes, result)
+        changed = changed or before != [m.get("N") for m in block.iter("Mode")]
+    if result.added:
+        result.warnings.append(
+            "New input references are placed left of the block, level with the inputs they "
+            "feed; move them in Loxone Config if they overlap other objects."
+        )
+    if not changed:
+        return xml, result
+    start, end = _span(xml, block_uuid)
+    block.tail = None
+    edits = [(start, end, ET.tostring(block, encoding="utf-8"))]
+    edits += [(pos, pos, text) for pos, text in insertions]
+    if any(start < pos < end for pos, _ in insertions):
+        raise ProgramError("Internal error: an insertion falls inside the block")
+    new_xml = xml
+    for a, b, text in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
+        new_xml = new_xml[:a] + text + new_xml[b:]
+    return _stamp(new_xml), result
+
+
+def link(
+    raw: bytes,
+    *,
+    block_uuid: str,
+    program_type: str,
+    value_inputs: list[ValueInput],
+    modes: list[str] | None = None,
+) -> GenerateResult:
+    """Full offline run for linking: check original, link, verify, repack, re-check."""
+    original_check, xml = check_archive("original", raw)
+    if xml is None or not original_check.ok:
+        return GenerateResult(problems=["Original program: " + p for p in original_check.problems])
+    try:
+        new_xml, result = link_block(
+            xml, block_uuid=block_uuid, program_type=program_type,
+            value_inputs=value_inputs, modes=modes,
+        )
+    except ProgramError as err:
+        return GenerateResult(problems=[str(err)])
+    result.warnings = original_check.warnings + result.warnings
+    if new_xml == xml:
+        result.checks["nothing_to_change"] = True
+        result.project = b"\xef\xbb\xbf" + xml
+        return result  # no archive: there is nothing to upload
+    verify_xml(xml, new_xml, result, require_added=False)
+    return _package(raw, original_check, new_xml, result)

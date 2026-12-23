@@ -2,15 +2,15 @@
 
 # Loxone Block Builder for Home Assistant
 
-Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Assistant
-dialog, wire them to Home Assistant entities, and see them in the Loxone app without
-opening Loxone Config.
+Feed Loxone function blocks (Wallbox) from Home Assistant: you build the block in Loxone
+Config, and a Home Assistant dialog links it to Home Assistant entities through virtual
+inputs, sets its charging modes and, after your explicit confirmation, uploads the
+change to the Miniserver.
 
-**Status: 0.7.0-pre.9.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.1-pre.1.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
-**Add Loxone block** dialog generates the changed Loxone program as a **download** (a
-`.Loxone` file for Loxone Config and the `sps_new.zip` archive) that you apply with Loxone
-Config. Each block has a **Sync values to Loxone** switch (off by default) that sends the
+**Link a Loxone block** dialog makes the changed Loxone program (also as a **download**: a
+`.Loxone` file for Loxone Config and the `sps_new.zip` archive). Each block has a **Sync values to Loxone** switch (off by default) that sends the
 mapped entities to the block's virtual inputs. A program is uploaded and the Miniserver
 restarted **only** on the dialog's separate page **Upload and restart the Miniserver now**,
 after you tick its box (see below). **Check upload readiness** shows (read-only) whether
@@ -36,46 +36,45 @@ Loxone's local HTTPS name `https://<ip-with-dashes>.<serial>.dyndns.loxonecloud.
 (port 443, valid certificate): it points to the local IP, so it counts as local. The Cloud
 DNS address `dns.loxonecloud.com/<serial>` goes through the internet and does not.
 
-## Add a Loxone block
+## Link a Loxone block
 
-**Settings → Devices & services → Loxone Block Builder → Add Loxone block.**
+First build the block in **Loxone Config** (name, room, category, its own settings) and
+save the project to the Miniserver. Then:
 
-1. Block type, name, room and category (pick one, or type a new name).
-2. The Home Assistant entity for each input. For a Wallbox: **Vc** vehicle connected
-   (required), **Cac** charging active, **Cp** charging power in W or kW (required),
-   **Mr** meter reading in Wh or kWh (fills the energy statistics), **SoC** state of charge.
-3. Check the summary.
-4. Choose whether to back up the current program first (recommended). If the backup
-   fails, nothing is generated.
-5. A **Working…** page is shown while the program is read from the Miniserver (read-only)
-   and the block is added to a copy. The copy is made from your hand-built block of the
-   same type (new IDs, new name, room and category) and checked: package, LoxCC checksum,
-   XML, no duplicate IDs, every new reference resolves, and the file reads back identically.
-6. The **result** page starts with ✅ or ❌ and lists what was done, step by step: program
-   read, backup saved (with paths), objects added, checks passed or failed, and the
-   download links (valid 30 minutes). It always says that nothing was written to the
-   Miniserver, and what **Finish** will save.
-7. **Finish** saves the draft as its own device with a **Status** sensor (`Draft`), also
-   when generating failed. Edit it later with the block's **⋮ → Reconfigure**.
+**Settings → Devices & services → Loxone Block Builder → Link a Loxone block.**
 
-Each input you map becomes a **virtual input** in Loxone (hidden in the Loxone app),
-connected to the new block through an input reference to its left.
+1. Choose the block from the Wallbox blocks on the Miniserver. One block can be linked
+   by one entry.
+2. The Home Assistant entity for each input Home Assistant should feed. For a Wallbox:
+   **Vc** vehicle connected (required), **Cac** charging active, **Cp** charging power in
+   W or kW (required), **Mr** meter reading in Wh or kWh, **SoC** state of charge.
+3. The charging mode (see below).
+4. Check the summary.
+5. Choose whether to back up the current program first (recommended).
+6. The **result** page lists what was done and checked, and the download links. If an
+   input you chose was already connected to something else in Loxone, it lists that
+   input and what fed it: **the change disconnects it** (the old objects stay on the
+   page, unconnected). Then choose **Finish** (save in Home Assistant only) or
+   **Upload to the Miniserver…** (see below).
 
-**No hand-built block needed** for programs saved with Loxone Config 17 (object format
-179): the Wallbox and its virtual inputs are built from blueprints that come with the
-integration. The block goes on the page named like its room (else the page of an
-existing Wallbox, else the first page), below everything already there.
+**Why blocks are no longer created from Home Assistant:** up to 0.7.0 the dialog built
+the block itself. That worked on the Miniserver (it loaded and ran the block), but the
+Loxone app did not show it. The app reads its interface from a separate structure file,
+`LoxAPP3.json`, which only Loxone Config writes when it saves; the Miniserver never
+rebuilds it, and we cannot rebuild it reliably from Home Assistant. A block built in
+Loxone Config is in that file from the start, so linking to it keeps the app correct.
 
-For other program formats it falls back to copying: the program then needs one Wallbox
-built by hand in Loxone Config (the template), plus one digital and one analog virtual
-input as patterns (any name; for the digital one a switch type is preferred, then names
-starting with "vi "). The result page says which way was used.
+Each input you map gets a **virtual input** in Loxone named `<block> <input>` (hidden in
+the Loxone app) and an input reference left of the block, level with the input. Only the
+chosen inputs change; the rest of the block and the program stay as they are. Linking
+again (after **⋮ → Reconfigure**) reuses those virtual inputs and only adds what is
+missing; when nothing changes, there is nothing to upload.
 
 ### Texts missing, a page blank, or field names like `backup_first`?
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.0-pre.9*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.1-pre.1*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -139,14 +138,14 @@ Step 3 of the block dialog asks who chooses the charging mode:
   sensor, number or input number in W or kW. Both are sent while the block's sync switch
   is on.
 
-The mode names are set for blocks built from the blueprint; a block copied from a
-hand-built one keeps that block's modes (a warning says so). The sensor's
-`set_by_logic` attribute lists the modes the app cannot choose, once the app's structure
-file knows the block (see below).
+The mode names are written into the block (Home Assistant control replaces modes 1-5
+with the one mode). Its manual mode stays. The sensor's `set_by_logic` attribute lists the
+modes the app cannot choose, as the app's structure file reports them (updated by the
+next save from Loxone Config).
 
 ## Upload to the Miniserver
 
-After the block dialog generated the changed program, its result page offers two choices:
+After the dialog made the changed program, its result page offers two choices:
 
 - **Finish** saves the block in Home Assistant only. Nothing is uploaded.
 - **Upload to the Miniserver…** opens a separate page, **⚠️ Upload and restart the
@@ -161,9 +160,8 @@ After the block dialog generated the changed program, its result page offers two
   5. **restart** of the Miniserver's program, which loads it (the house logic stops briefly)
   6. wait until it runs again, then check it runs exactly the uploaded program
 
-  If any of steps 1 to 3 fails, nothing is uploaded. **The Loxone app shows the new block
-  only after one save from Loxone Config**: the app reads `LoxAPP3.json`, which Loxone
-  Config writes and the Miniserver does not rebuild. The block runs before that. The result page lists every step; on
+  The page also lists every input the change disconnects. If any of steps 1 to 3 fails,
+  nothing is uploaded. The result page lists every step; on
   success the block's status becomes **On the Miniserver**. To go back, open the backup's
   `.Loxone` file in Loxone Config and save it to the Miniserver.
 

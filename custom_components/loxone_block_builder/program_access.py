@@ -18,7 +18,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DOMAIN
 from .miniserver import CannotConnect, InvalidAuth, fetch_bytes
-from .preflight import OK, WARN, Preflight, address_check, ftp_checks, jdev_value, program_check, state_check
+from .preflight import FAIL, OK, WARN, Preflight, address_check, ftp_checks, jdev_value, program_check, state_check
 from .program import ProgramCheck, backup, check_archive, newest_archive
 
 

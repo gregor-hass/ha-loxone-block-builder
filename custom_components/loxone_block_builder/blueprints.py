@@ -1,9 +1,11 @@
-"""Built-in blueprints: blocks and virtual inputs as Loxone Config 17 writes them.
+"""Built-in shapes of Loxone objects as Loxone Config 17 writes them (format 179).
 
-Taken from a hand-built Wallbox (object format 179) and cleaned: every ID here is made up
-and replaced by a new one when used, the block is unwired, and room, category and
-favourite are left out (the generator sets room and category). Used when the program's
-object format is one of FORMATS; otherwise the generator copies a hand-built block.
+- Virtual inputs (digital, analog): the pattern for the virtual inputs that feed a
+  linked block, used when the program's object format is one of FORMATS; otherwise a
+  virtual input of the program is copied.
+- WALLBOX: a Wallbox block as Config builds it, taken from a hand-built one and
+  cleaned (made-up IDs, unwired, no room, category or favourite). Blocks are built in
+  Loxone Config; this one serves the tests as a realistic Config-built block.
 """
 
 from __future__ import annotations

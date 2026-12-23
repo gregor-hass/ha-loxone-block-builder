@@ -44,13 +44,14 @@ from .blocks import (
 from .const import VERSION
 from .downloads import async_add_download
 from .apply import Generated, async_apply
-from .generator import ValueInput, generate
-from .miniserver import CannotConnect, InvalidAuth, named_items
+from .generator import ValueInput, link
+from .miniserver import CannotConnect, InvalidAuth, controls_of_type
 from .program import ProgramError, sha256
 from .program_access import async_check_program, backup_folder
 from .program import backup as save_backup
 
 CONF_BLOCK_TYPE = "block_type"
+CONF_BLOCK_UUID = "block_uuid"
 CONF_NAME = "name"
 CONF_ROOM = "room"
 CONF_CATEGORY = "category"
@@ -73,6 +74,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         self._result_shown = False
         self._generated: Generated | None = None
         self._apply_task: asyncio.Task | None = None
+        self._disconnected: list[str] = []
         self._applied_report: str = ""
 
     # ---- every page carries the version line ----------------------------
@@ -103,26 +105,6 @@ class BlockSubentryFlow(ConfigSubentryFlow):
     def _definition(self) -> BlockDefinition:
         return BLOCK_TYPES[self._data[CONF_BLOCK_TYPE]]
 
-    @staticmethod
-    def _pick(items: list[dict[str, str]], value: str | None) -> dict[str, Any] | None:
-        """Turn a select value (a name) into {uuid, name}. Unknown text is a new name."""
-        if not value or not value.strip():
-            return None
-        value = value.strip()
-        for item in items:
-            if value in (item["name"], item["uuid"]):
-                return {"uuid": item["uuid"], "name": item["name"]}
-        return {"uuid": None, "name": value}
-
-    def _name_taken(self, name: str) -> bool:
-        own_id = (
-            self._get_reconfigure_subentry().subentry_id if self.source == "reconfigure" else None
-        )
-        return any(
-            sub.title.casefold() == name.casefold() and sub.subentry_id != own_id
-            for sub in self._get_entry().subentries.values()
-        )
-
     # ---- entry points --------------------------------------------------
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -140,73 +122,68 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         """Same form as adding, with its own title and texts."""
         return await self.async_step_block(user_input)
 
-    # ---- step 1: type and placement -----------------------------------
+    # ---- step 1: the existing block to link ---------------------------
+
+    def _linked_elsewhere(self, block_uuid: str) -> bool:
+        own_id = (
+            self._get_reconfigure_subentry().subentry_id if self.source == "reconfigure" else None
+        )
+        return any(
+            sub.data.get(CONF_BLOCK_UUID) == block_uuid and sub.subentry_id != own_id
+            for sub in self._get_entry().subentries.values()
+        )
 
     async def async_step_block(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Choose block type, name, room and category."""
+        """Choose the block, built in Loxone Config, that Home Assistant feeds."""
         structure = self._structure()
         if structure is None:
             return self.async_abort(reason="not_loaded")
-        rooms = named_items(structure, "rooms")
-        cats = named_items(structure, "cats")
+        definition = BLOCK_TYPES["wallbox"]
+        blocks = controls_of_type(structure, definition.control_type)
+        if not blocks:
+            return self.async_abort(reason="no_blocks")
+        by_uuid = {b["uuid"]: b for b in blocks}
 
         errors: dict[str, str] = {}
         if user_input is not None:
-            name = user_input[CONF_NAME].strip()
-            if not name:
-                errors[CONF_NAME] = "name_empty"
-            elif self._name_taken(name):
-                errors[CONF_NAME] = "name_exists"
+            chosen = by_uuid.get(user_input[CONF_BLOCK_UUID])
+            if chosen is None:
+                errors[CONF_BLOCK_UUID] = "block_missing"
+            elif self._linked_elsewhere(chosen["uuid"]):
+                errors[CONF_BLOCK_UUID] = "block_linked"
             else:
-                self._data.update(
-                    {
-                        CONF_BLOCK_TYPE: user_input[CONF_BLOCK_TYPE],
-                        CONF_NAME: name,
-                        CONF_ROOM: self._pick(rooms, user_input.get(CONF_ROOM)),
-                        CONF_CATEGORY: self._pick(cats, user_input.get(CONF_CATEGORY)),
-                    }
-                )
+                self._data.update({
+                    CONF_BLOCK_TYPE: definition.key,
+                    CONF_BLOCK_UUID: chosen["uuid"],
+                    CONF_NAME: chosen["name"],
+                    CONF_ROOM: {"uuid": chosen.get("room"), "name": chosen.get("room_name")},
+                    CONF_CATEGORY: {"uuid": chosen.get("cat"), "name": chosen.get("cat_name")},
+                })
                 return await self.async_step_inputs()
 
-        def options(items: list[dict[str, str]]) -> list[SelectOptionDict]:
-            # The value is the name: a list that accepts typed values shows the
-            # value, not the label, so a UUID value would show as a UUID.
-            names = dict.fromkeys(i["name"] for i in items if i["name"])
-            return [SelectOptionDict(value=n, label=n) for n in names]
-
-        def select(items: list[dict[str, str]]) -> SelectSelector:
-            return SelectSelector(
-                SelectSelectorConfig(
-                    options=options(items), custom_value=True, mode=SelectSelectorMode.DROPDOWN
-                )
+        options = [
+            SelectOptionDict(
+                value=b["uuid"],
+                label=f"{b['name']} ({b.get('room_name') or 'no room'})"
+                + (" · linked to another entry" if self._linked_elsewhere(b["uuid"]) else ""),
             )
-
-        type_selector = SelectSelector(
-            SelectSelectorConfig(
-                options=[SelectOptionDict(value=k, label=d.label) for k, d in BLOCK_TYPES.items()],
-                mode=SelectSelectorMode.LIST,
-            )
+            for b in sorted(blocks, key=lambda b: b["name"].casefold())
+        ]
+        current = self._data.get(CONF_BLOCK_UUID) or next(
+            (b["uuid"] for b in blocks if b["name"] == self._data.get(CONF_NAME)), None
         )
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_BLOCK_TYPE, default="wallbox"): type_selector,
-                vol.Required(CONF_NAME): TextSelector(),
-                vol.Required(CONF_ROOM): select(rooms),
-                vol.Optional(CONF_CATEGORY): select(cats),
-            }
-        )
-        suggested = user_input or {
-            CONF_BLOCK_TYPE: self._data.get(CONF_BLOCK_TYPE, "wallbox"),
-            CONF_NAME: self._data.get(CONF_NAME, ""),
-            CONF_ROOM: _value_of(self._data.get(CONF_ROOM)),
-            CONF_CATEGORY: _value_of(self._data.get(CONF_CATEGORY)),
-        }
+        schema = vol.Schema({
+            vol.Required(CONF_BLOCK_UUID): SelectSelector(
+                SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN)
+            ),
+        })
         return self.async_show_form(
             step_id="edit" if self.source == "reconfigure" else "block",
             data_schema=self.add_suggested_values_to_schema(
-                schema, {k: v for k, v in suggested.items() if v}
+                schema, {CONF_BLOCK_UUID: current} if current else {}
             ),
             errors=errors,
+            description_placeholders={"block": definition.label},
         )
 
     # ---- step 2: map inputs to entities --------------------------------
@@ -440,6 +417,11 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             description_placeholders={
                 "block": self._data[CONF_NAME],
                 "program": self._generated.base_name,
+                "disconnects": (
+                    "**⚠️ This also disconnects these inputs of the block from what fed "
+                    "them until now:**\n" + "\n".join(f"- {d}" for d in self._disconnected)
+                    if self._disconnected else "No input of the block is disconnected."
+                ),
             },
         )
 
@@ -472,11 +454,10 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             if not written else ""
         )
         app_note = (
-            "⚠️ **The Loxone app does not show the new block yet.** The app (and Home "
-            "Assistant's structure sensors) read a separate structure file, LoxAPP3.json, "
-            "which only Loxone Config writes when it saves; the Miniserver does not rebuild "
-            "it. The block already runs. To show it in the app: open the project in Loxone "
-            "Config (load it from the Miniserver) and save it to the Miniserver once."
+            "ℹ️ The block itself was built in Loxone Config, so the app already shows it. "
+            "The app's structure file (LoxAPP3.json) is written only by Loxone Config: "
+            "details it holds about the block, such as which modes only the logic can "
+            "select, update after the next save from Loxone Config."
             if ok else ""
         )
         self._applied_report = "\n\n".join(
@@ -555,28 +536,12 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         else:
             done.append("⚠️ No backup made (you chose to skip it).")
 
-        # 3. Generate and check the changed program (in memory).
-        structure = self._structure() or {}
-        template = next(
-            (
-                (uuid, c)
-                for uuid, c in (structure.get("controls") or {}).items()
-                if c.get("type") == definition.control_type
-            ),
-            (None, {}),
-        )
-        room = self._data.get(CONF_ROOM) or {}
-        cat = self._data.get(CONF_CATEGORY) or {}
+        # 3. Link the block in a copy of the program and check it (in memory).
         result = await self.hass.async_add_executor_job(
-            lambda: generate(
+            lambda: link(
                 raw,
-                control_type=definition.program_type,
-                template_uuid=template[0],
-                template_room=template[1].get("room"),
-                template_cat=template[1].get("cat"),
-                name=block,
-                room_uuid=room.get("uuid"),
-                cat_uuid=cat.get("uuid"),
+                block_uuid=self._data.get(CONF_BLOCK_UUID) or "",
+                program_type=definition.program_type,
                 value_inputs=[
                     ValueInput(i.connector, i.loxone, analog=i.kind not in ("binary", "constant"))
                     for i, _ in feeds(definition, self._data)
@@ -584,6 +549,13 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                 modes=mode_names(self._data),
             )
         )
+        self._disconnected = list(result.disconnected)
+        if result.disconnected:
+            done.append(
+                "⚠️ **These inputs of the block were connected to something else and are "
+                "disconnected in the changed program** (the old objects stay on the page, "
+                "unconnected):\n" + "\n".join(f"- {d}" for d in result.disconnected)
+            )
         if result.added:
             done.append(f"✅ Added {len(result.added)} objects: " + ", ".join(result.added))
         passed = [label for label, ok in result.checks.items() if ok]
@@ -599,6 +571,13 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                           "No file was made. Your draft is kept.")
 
         # 4. Offer the files.
+        if result.checks.get("nothing_to_change"):
+            return report(
+                True,
+                f"Nothing to change: {block} is already linked",
+                "Every chosen input is already fed by its virtual input, and the modes are "
+                "as chosen. There is nothing to upload.",
+            )
         safe = "".join(ch if ch.isalnum() else "_" for ch in block)
         links = [f"[{safe}.Loxone]({async_add_download(self.hass, f'{safe}.Loxone', result.project)}) "
                  "(open in Loxone Config to review)"]
@@ -624,30 +603,24 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             )
         return report(
             True,
-            f"Changed program ready: {block} added",
+            f"Changed program ready: {block} linked",
             "**Download (links work for 30 minutes):** " + " · ".join(links),
             "⚠️ The files contain your Loxone users and passwords: keep them private.",
             nxt,
         )
 
 
-def _value_of(item: dict[str, Any] | None) -> str | None:
-    if not item:
-        return None
-    return item.get("name")
-
-
 def summary(hass, data: dict[str, Any]) -> str:
     """Markdown summary of a block draft, with unit conversions."""
     definition = BLOCK_TYPES[data[CONF_BLOCK_TYPE]]
-    room = (data.get(CONF_ROOM) or {}).get("name", "-")
-    if data.get(CONF_ROOM) and not data[CONF_ROOM].get("uuid"):
-        room += " (new room)"
-    cat = (data.get(CONF_CATEGORY) or {}).get("name", "-")
+    room = (data.get(CONF_ROOM) or {}).get("name") or "-"
+    cat = (data.get(CONF_CATEGORY) or {}).get("name") or "-"
     lines = [
-        f"**{definition.label}: {data[CONF_NAME]}**",
+        f"**{definition.label} block in Loxone: {data[CONF_NAME]}** (built in Loxone Config)",
         f"Room: {room} · Category: {cat}",
         "",
+        "Inputs fed from Home Assistant (each through a new virtual input; an input that "
+        "is connected to something else now gets disconnected, and the result lists it):",
     ]
     for block_input in definition.inputs:
         entity_id = data.get(CONF_INPUTS, {}).get(block_input.key)
