@@ -7,7 +7,7 @@ Config, and a Home Assistant dialog links it to Home Assistant entities through 
 inputs, sets its charging modes and, after your explicit confirmation, uploads the
 change to the Miniserver.
 
-**Status: 0.7.1-pre.6.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.1-pre.7.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Link a Loxone block** dialog makes the changed Loxone program (also as a **download**: a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). Each block has a **Sync values to Loxone** switch (off by default) that sends the
@@ -74,7 +74,7 @@ missing; when nothing changes, there is nothing to upload.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.1-pre.6*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.1-pre.7*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -146,6 +146,28 @@ The mode names are written into the block (Home Assistant control replaces modes
 with the one mode). Its manual mode stays. The sensor's `set_by_logic` attribute lists the
 modes the app cannot choose, as the app's structure file reports them (updated by the
 next save from Loxone Config).
+
+## Block outputs (Wallbox)
+
+Each Wallbox block reports its outputs as its own read-only entities on the block's
+device, live from the Miniserver:
+
+| Entity | Block state | Type |
+|---|---|---|
+| Charging allowed | `enabled` | binary sensor |
+| Power setpoint | `limit` | sensor, kW |
+| Phase switching | `phaseSwitching` | binary sensor |
+| Load shedding | `loadshed` | binary sensor |
+| Temporary limitation | `temporaryLimitation` | binary sensor |
+| Priority | `priority` | sensor |
+
+Optionally, the block dialog's page **Block outputs** wires any of them to an existing
+entity: on/off outputs to a switch or input boolean, numbers to a number or input number
+(a power setpoint target needs W or kW and is converted). Leave a field empty to keep the
+output as its own entity only. A block with wired outputs gets a **Forward outputs**
+switch (off by default); while it is on, each wired output is copied to its entity when
+it changes. Forwarding only sets Home Assistant entities and sends nothing to the
+Miniserver; nothing here is specific to a charger make.
 
 ## Upload to the Miniserver
 

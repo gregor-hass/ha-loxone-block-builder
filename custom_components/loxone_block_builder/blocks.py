@@ -147,12 +147,9 @@ def limit_range(structure: dict | None, data: dict) -> tuple[float, float] | Non
 
     The block is found by its UUID, else by its name (older entries have no UUID).
     """
-    controls = (structure or {}).get("controls") or {}
-    control = controls.get(data.get("block_uuid") or "")
-    if control is None:
-        named = [c for c in controls.values()
-                 if c.get("type") == "Wallbox2" and c.get("name") == data.get("name")]
-        control = named[0] if len(named) == 1 else None
+    from .outputs import block_control  # noqa: PLC0415 - no import cycle at load time
+
+    control = block_control(structure, data)
     details = (control or {}).get("details") or {}
     low, high = details.get("min"), details.get("max")
     if not isinstance(low, (int, float)) or not isinstance(high, (int, float)) or low > high:

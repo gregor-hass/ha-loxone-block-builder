@@ -45,6 +45,7 @@ from .blocks import (
 from .const import VERSION
 from .downloads import async_add_download
 from .apply import Generated, async_apply
+from .outputs import CONF_OUTPUTS, WALLBOX_OUTPUTS, wiring_problem
 from .generator import ValueInput, link
 from .miniserver import CannotConnect, InvalidAuth, controls_of_type
 from .program import ProgramError, sha256
@@ -271,7 +272,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                     "modes": names,
                     "sensor_name": (user_input.get("sensor_name") or "").strip(),
                 }
-                return await self.async_step_confirm()
+                return await self.async_step_outputs()
         schema = vol.Schema({
             **{vol.Optional(k): TextSelector() for k in keys},
             vol.Required("sensor_name"): TextSelector(),
@@ -304,7 +305,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                     **({"limit": limit} if limit else {}),
                     "sensor_name": (user_input.get("sensor_name") or "").strip(),
                 }
-                return await self.async_step_confirm()
+                return await self.async_step_outputs()
         schema = vol.Schema({
             vol.Optional("limit"): EntitySelector(EntitySelectorConfig(domain=kind["domains"])),
             vol.Required("sensor_name"): TextSelector(),
@@ -322,7 +323,36 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             description_placeholders={"mode": HA_MODE_NAME, "limit": f"{DEFAULT_LIMIT_KW:g}"},
         )
 
-    # ---- step 3: confirm ----------------------------------------------
+    # ---- step 4: outputs (optional wiring) -------------------------------
+
+    async def async_step_outputs(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Optional: wire block outputs to existing entities. Empty: own entity only."""
+        current = self._data.get(CONF_OUTPUTS) or {}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            wired = {o.key: user_input[o.key] for o in WALLBOX_OUTPUTS if user_input.get(o.key)}
+            for output in WALLBOX_OUTPUTS:
+                if output.key in wired:
+                    problem = wiring_problem(output, self.hass.states.get(wired[output.key]))
+                    if problem:
+                        errors[output.key] = problem
+            if not errors:
+                if wired:
+                    self._data[CONF_OUTPUTS] = wired
+                else:
+                    self._data.pop(CONF_OUTPUTS, None)
+                return await self.async_step_confirm()
+        schema = vol.Schema({
+            vol.Optional(o.key): EntitySelector(EntitySelectorConfig(domain=o.targets))
+            for o in WALLBOX_OUTPUTS
+        })
+        return self.async_show_form(
+            step_id="outputs",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or current),
+            errors=errors,
+        )
+
+    # ---- step 5: confirm ----------------------------------------------
 
     async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Show the draft. Next: generate the changed program as a download."""
@@ -664,4 +694,11 @@ def summary(hass, data: dict[str, Any]) -> str:
         ]
     if charging.get("sensor_name"):
         lines.append(f"- Home Assistant sensor for the current mode: **{charging['sensor_name']}**")
+    if definition.control_type == "Wallbox2":
+        wired = data.get(CONF_OUTPUTS) or {}
+        lines += ["", "**Outputs** (each its own entity on this block's device; wired ones are "
+                  "copied while the block's **Forward outputs** switch is on):"]
+        for output in WALLBOX_OUTPUTS:
+            target = wired.get(output.key)
+            lines.append(f"- {output.label}: " + (f"→ `{target}`" if target else "own entity only"))
     return "\n".join(lines)

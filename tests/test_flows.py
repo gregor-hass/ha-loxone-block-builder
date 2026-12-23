@@ -57,7 +57,15 @@ async def _loxone_charging(hass: HomeAssistant, result, modes=None):
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"control": "loxone"})
     assert result["step_id"] == "charging_loxone"
     answer = {"sensor_name": "Wallbox mode", **{f"mode_{i}": n for i, n in enumerate(modes or [], 1)}}
-    return await hass.config_entries.subentries.async_configure(result["flow_id"], answer)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], answer)
+    return await _skip_outputs(hass, result)
+
+
+async def _skip_outputs(hass: HomeAssistant, result, wiring=None):
+    """The optional outputs page: wire nothing (or the given wiring)."""
+    if result.get("step_id") != "outputs":
+        return result
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], wiring or {})
 
 
 async def _generate(hass: HomeAssistant, flow_id: str, backup_first: bool, program=None):
@@ -440,6 +448,7 @@ async def test_charging_home_assistant_control(hass: HomeAssistant, mock_fetch) 
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"sensor_name": "Car charging mode"}
     )
+    result = await _skip_outputs(hass, result)
     assert result["step_id"] == "confirm"
     summary = result["description_placeholders"]["summary"]
     assert "Home Assistant control" in summary and "Charging limit" in summary and "11 kW" in summary
@@ -470,14 +479,17 @@ async def test_charging_loxone_modes(hass: HomeAssistant, mock_fetch) -> None:
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"mode_1": "Fast", "mode_3": "Solar", "sensor_name": "M"}
     )
+    result = await _skip_outputs(hass, result)
     assert result["errors"] == {"base": "mode_gap"}
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"mode_1": "Fast", "mode_2": "fast", "sensor_name": "M"}
     )
+    result = await _skip_outputs(hass, result)
     assert result["errors"] == {"base": "mode_duplicate"}
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"mode_1": "Fast", "mode_2": "Solar", "sensor_name": "Car mode"}
     )
+    result = await _skip_outputs(hass, result)
     assert result["step_id"] == "confirm"
     assert "1: Fast, 2: Solar" in result["description_placeholders"]["summary"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
@@ -509,10 +521,12 @@ async def test_charging_home_assistant_control_with_own_entity(hass: HomeAssista
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"limit": "sensor.temp", "sensor_name": "Mode"}
     )
+    result = await _skip_outputs(hass, result)
     assert result["errors"] == {"limit": "wrong_unit"}
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"limit": "input_number.limit", "sensor_name": "Mode"}
     )
+    result = await _skip_outputs(hass, result)
     assert "`input_number.limit`" in result["description_placeholders"]["summary"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     result = await _generate(hass, result["flow_id"], backup_first=False, program=_fake_program(FULL))
@@ -547,3 +561,33 @@ async def test_status_follows_the_miniserver(hass: HomeAssistant, mock_fetch) ->
     assert "Nothing to change" in result["description_placeholders"]["report"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY and result["data"]["status"] == "applied"
+
+
+async def test_outputs_page_wires_optionally(hass: HomeAssistant, mock_fetch) -> None:
+    """Outputs stay own entities unless wired; a setpoint target needs W or kW."""
+    entry = await _setup(hass)
+    hass.states.async_set("switch.charger", "off")
+    hass.states.async_set("input_number.amps", "6", {"unit_of_measurement": "A"})
+    hass.states.async_set("input_number.watts", "0", {"unit_of_measurement": "W"})
+    result = await _to_charging(hass, entry)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"control": "loxone"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"sensor_name": "Mode"})
+    assert result["step_id"] == "outputs"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"charging_allowed": "switch.charger", "power_setpoint": "input_number.amps"}
+    )
+    assert result["errors"] == {"power_setpoint": "wrong_unit"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"charging_allowed": "switch.charger", "power_setpoint": "input_number.watts"}
+    )
+    summary = result["description_placeholders"]["summary"]
+    assert "Charging allowed: → `switch.charger`" in summary
+    assert "Load shedding: own entity only" in summary
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    result = await _generate(hass, result["flow_id"], backup_first=False, program=_fake_program(FULL))
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "finish"}
+    )
+    assert result["data"]["outputs"] == {
+        "charging_allowed": "switch.charger", "power_setpoint": "input_number.watts",
+    }

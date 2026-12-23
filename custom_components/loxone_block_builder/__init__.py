@@ -15,7 +15,7 @@ from .coordinator import StructureCoordinator
 from .downloads import async_register as async_register_downloads
 from .live import LiveStates
 
-PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 
 type LoxoneBlockBuilderConfigEntry = ConfigEntry[StructureCoordinator]
 

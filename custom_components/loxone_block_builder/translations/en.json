@@ -77,6 +77,12 @@
       },
       "charging_mode": {
         "name": "Charging mode"
+      },
+      "power_setpoint": {
+        "name": "Power setpoint"
+      },
+      "priority": {
+        "name": "Priority"
       }
     },
     "button": {
@@ -90,11 +96,28 @@
     "switch": {
       "sync": {
         "name": "Sync values to Loxone"
+      },
+      "forward": {
+        "name": "Forward outputs"
       }
     },
     "number": {
       "charging_limit": {
         "name": "Charging limit"
+      }
+    },
+    "binary_sensor": {
+      "charging_allowed": {
+        "name": "Charging allowed"
+      },
+      "phase_switching": {
+        "name": "Phase switching"
+      },
+      "load_shedding": {
+        "name": "Load shedding"
+      },
+      "temporary_limitation": {
+        "name": "Temporary limitation"
       }
     }
   },
@@ -107,7 +130,7 @@
       "entry_type": "Linked Loxone block",
       "step": {
         "block": {
-          "title": "Step 1 of 6: choose the block",
+          "title": "Step 1 of 7: choose the block",
           "description": "**Step 1 of 6: choose the block.** Build the {block} block in Loxone Config and save the project to the Miniserver first; it then appears here. Home Assistant feeds the inputs you choose next through new virtual inputs, and can set the charging modes.\n\nNothing is written to the Miniserver until the separate page \"Upload and restart the Miniserver now\" at the end, which you must confirm.\n\n_Loxone Block Builder {version}_",
           "data": {
             "block_uuid": "Block in Loxone"
@@ -146,7 +169,7 @@
           }
         },
         "result": {
-          "title": "Step 6 of 6: result",
+          "title": "Step 7 of 7: result",
           "description": "{report}\n\n_Loxone Block Builder {version}_",
           "menu_options": {
             "finish": "Finish: save the block in Home Assistant only (nothing is uploaded)",
@@ -154,7 +177,7 @@
           }
         },
         "edit": {
-          "title": "Step 1 of 6: choose the block",
+          "title": "Step 1 of 7: choose the block",
           "description": "**Step 1 of 6: choose the block.** Build the {block} block in Loxone Config and save the project to the Miniserver first; it then appears here. Home Assistant feeds the inputs you choose next through new virtual inputs, and can set the charging modes.\n\nNothing is written to the Miniserver until the separate page \"Upload and restart the Miniserver now\" at the end, which you must confirm.\n\n_Loxone Block Builder {version}_",
           "data": {
             "block_uuid": "Block in Loxone"
@@ -178,14 +201,14 @@
           "description": "{report}\n\n_Loxone Block Builder {version}_"
         },
         "charging": {
-          "title": "Step 3 of 6: charging mode",
+          "title": "Step 3 of 7: charging mode",
           "description": "Who chooses the Wallbox's charging mode?\n\n- **Loxone control**: you choose the mode in the Loxone app. You name up to five modes on the next page, and Home Assistant gets a sensor with the current mode.\n- **Home Assistant control**: the block gets one mode, \"Home Assistant\", which the logic keeps on, so it cannot be changed in the app. Its power limit comes from an entity you choose, or from the block's own Charging limit number (11 kW until you change it).\n\n_Loxone Block Builder {version}_",
           "data": {
             "control": "Charging mode control"
           }
         },
         "charging_loxone": {
-          "title": "Step 3 of 6: Loxone control",
+          "title": "Step 3 of 7: Loxone control",
           "description": "Name the modes you can choose in the Loxone app (modes 1 to 5, in order, no gaps). Leave all empty to keep the block's modes as they are. The block also keeps its manual mode.\n\nThe sensor shows the mode currently chosen in the app.\n\n_Loxone Block Builder {version}_",
           "data": {
             "mode_1": "Mode 1",
@@ -197,7 +220,7 @@
           }
         },
         "charging_ha": {
-          "title": "Step 3 of 6: Home Assistant control",
+          "title": "Step 3 of 7: Home Assistant control",
           "description": "The block gets one mode, \"{mode}\". Its input setmode1 is kept on by a virtual input the sync sends 1 to, so the mode is set by logic and cannot be changed in the app.\n\nIts power limit (input valmode1, kW) comes from the entity you choose below. Leave it empty to get a **Charging limit** number on this block's device in Home Assistant instead, {limit} kW until you change it. The sync sends the limit through a second virtual input while the block's **Sync values to Loxone** switch is on.\n\n_Loxone Block Builder {version}_",
           "data": {
             "limit": "Power limit entity (optional)",
@@ -205,6 +228,21 @@
           },
           "data_description": {
             "limit": "A sensor, number or input number in W or kW. Empty: the block gets its own Charging limit number (11 kW)."
+          }
+        },
+        "outputs": {
+          "title": "Step 4 of 7: block outputs (optional)",
+          "description": "Each output of the block is its own read-only entity on this block's device, live from the Miniserver. You can also wire an output to an existing entity, for example your charger's switch or current number. Leave a field empty to keep the output as its own entity only.\n\nWired outputs are copied while the block's **Forward outputs** switch is on (off by default). That only sets Home Assistant entities; nothing is sent to the Miniserver.\n\n_Loxone Block Builder {version}_",
+          "data": {
+            "charging_allowed": "Charging allowed → switch or input boolean",
+            "power_setpoint": "Power setpoint (kW) → number or input number",
+            "phase_switching": "Phase switching → switch or input boolean",
+            "load_shedding": "Load shedding → switch or input boolean",
+            "temporary_limitation": "Temporary limitation → switch or input boolean",
+            "priority": "Priority → number or input number"
+          },
+          "data_description": {
+            "power_setpoint": "The target needs the unit W or kW; the value is converted."
           }
         }
       },

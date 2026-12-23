@@ -246,3 +246,10 @@ devices are created in `async_setup_entry` before the platforms, so every block 
 ID carries the block name.
 
 Since 0.7.1-pre.3 the limit entity is optional: `charging.limit` (a chosen entity) wins; without it the block gets the Charging limit number (`blocks.own_limit`).
+
+Block outputs (0.7.1-pre.7): `outputs.py` lists the Wallbox outputs (structure state names).
+`output_entities.BlockOutputEntity` reads them from the live states (binary sensors and
+sensors on the block device). `CONF_OUTPUTS` in the subentry maps an output to an
+entity; `switch.ForwardSwitch` (off by default) copies changes there with Home Assistant
+service calls (turn_on/turn_off, set_value; kW converted to W where the target uses W).
+

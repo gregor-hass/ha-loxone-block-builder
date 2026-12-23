@@ -1,8 +1,13 @@
-"""Per block: "Sync values to Loxone" switch. Off by default.
+"""Per block: "Sync values to Loxone" switch, and "Forward outputs" if outputs are wired.
+Both are off by default.
 
 While on, the mapped Home Assistant entities are sent to the block's virtual inputs
 on the Miniserver (see sync.py). Turning it on is the owner's approval for these
 value writes; the program itself is never changed.
+
+While "Forward outputs" is on, each block output wired in the block dialog is copied to
+its Home Assistant entity (a switch, input boolean, number or input number) when it
+changes. That only calls Home Assistant services; it sends nothing to the Miniserver.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from homeassistant.const import (
     STATE_ON,
 )
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -38,6 +44,7 @@ from .blocks import BLOCK_TYPES, clamp, limit_range
 from .const import DOMAIN
 from .miniserver import CannotConnect, InvalidAuth, send_value
 from .number import limit_unique_id
+from .outputs import CONF_OUTPUTS, WALLBOX_OUTPUTS, block_control, forward_call, output_value
 from .program import ProgramError
 from .program_access import async_check_program
 from .sync import RESEND_MINUTES, BlockSync, InputSync, convert, format_value
@@ -50,10 +57,13 @@ async def async_setup_entry(
     entry: LoxoneBlockBuilderConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """One sync switch per block."""
+    """One sync switch per block, and a forward switch for blocks with wired outputs."""
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type == "block":
-            async_add_entities([SyncSwitch(entry, subentry)], config_subentry_id=subentry_id)
+            entities: list[SwitchEntity] = [SyncSwitch(entry, subentry)]
+            if subentry.data.get(CONF_OUTPUTS):
+                entities.append(ForwardSwitch(entry, subentry))
+            async_add_entities(entities, config_subentry_id=subentry_id)
 
 
 class SyncSwitch(SwitchEntity, RestoreEntity):
@@ -197,3 +207,102 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
             else:
                 item.last_sent, item.last_error, item.last_ok = value, None, dt_util.utcnow()
         self.async_write_ha_state()
+
+
+class ForwardSwitch(SwitchEntity, RestoreEntity):
+    """Copy the block's wired outputs to their Home Assistant entities while on."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "forward"
+    _attr_icon = "mdi:arrow-right-bold-box-outline"
+
+    def __init__(self, entry: LoxoneBlockBuilderConfigEntry, subentry: ConfigSubentry) -> None:
+        self._entry = entry
+        self._data = dict(subentry.data)
+        self._wired = [(o, self._data[CONF_OUTPUTS][o.key]) for o in WALLBOX_OUTPUTS
+                       if (self._data.get(CONF_OUTPUTS) or {}).get(o.key)]
+        self._attr_unique_id = f"{subentry.subentry_id}_forward"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
+        self._attr_is_on = False
+        self._unsub: Any = None
+        self._last: dict[str, Any] = {}
+        self._errors: dict[str, str | None] = {}
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Per wired output: target, last value forwarded, last error."""
+        return {
+            o.key: {"to": target, "last_forwarded": self._last.get(o.key),
+                    "error": self._errors.get(o.key)}
+            for o, target in self._wired
+        }
+
+    async def async_added_to_hass(self) -> None:
+        last = await self.async_get_last_state()
+        if last is not None and last.state == STATE_ON:
+            self._attr_is_on = True
+            self._start()
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._stop()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._attr_is_on = True
+        self._start()
+        await self._forward(force=True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop forwarding. The wired entities keep their last value."""
+        self._stop()
+        self._attr_is_on = False
+        self.async_write_ha_state()
+
+    def _start(self) -> None:
+        self._stop()
+        live = self._entry.runtime_data.live
+        if live is not None:
+            self._unsub = live.listen(self._changed)
+        self._last.clear()  # forward everything once (again)
+        self.async_write_ha_state()
+
+    def _stop(self) -> None:
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
+
+    @callback
+    def _changed(self) -> None:
+        self.hass.async_create_task(self._forward(force=False))
+
+    def _values(self) -> dict[str, Any]:
+        live = self._entry.runtime_data.live
+        control = block_control(self._entry.runtime_data.data, self._data) or {}
+        states = control.get("states") or {}
+        values = {}
+        for output, _ in self._wired:
+            uuid = states.get(output.state)
+            raw = live.values.get(uuid) if live is not None and uuid else None
+            values[output.key] = output_value(output, raw)
+        return values
+
+    async def _forward(self, force: bool) -> None:
+        """Copy changed (or, forced, all) known values. Unknown values are not copied."""
+        if not self._attr_is_on:
+            return
+        values = self._values()
+        for output, target in self._wired:
+            value = values.get(output.key)
+            if value is None or (not force and self._last.get(output.key) == value):
+                continue
+            self._last[output.key] = value
+            domain, service, data = forward_call(output, value, target, self.hass.states.get(target))
+            try:
+                await self.hass.services.async_call(domain, service, data, blocking=True)
+            except (HomeAssistantError, ValueError) as err:
+                if self._errors.get(output.key) != str(err):
+                    _LOGGER.warning("Forwarding %s to %s failed: %s", output.key, target, err)
+                self._errors[output.key] = str(err)
+            else:
+                self._errors[output.key] = None
+        self.async_write_ha_state()
+

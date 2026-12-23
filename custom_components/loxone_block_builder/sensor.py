@@ -14,7 +14,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -34,6 +34,8 @@ from .blocks import BLOCK_TYPES
 from .const import DOMAIN
 from .coordinator import StructureCoordinator
 from .miniserver import controls_of_type, named_items
+from .output_entities import BlockOutputEntity
+from .outputs import WALLBOX_OUTPUTS
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -81,6 +83,7 @@ async def async_setup_entry(
         entities: list[SensorEntity] = [BlockStatusSensor(subentry)]
         if definition.control_type == "Wallbox2":
             entities.append(ChargingModeSensor(coordinator, subentry))
+            entities += [OutputSensor(coordinator, subentry, o) for o in WALLBOX_OUTPUTS if not o.binary]
         async_add_entities(entities, config_subentry_id=subentry_id)
 
 
@@ -341,3 +344,20 @@ class ChargingModeSensor(CoordinatorEntity[StructureCoordinator], SensorEntity):
             # Which modes only the logic can select (from the app's structure file).
             "set_by_logic": [m.get("id") for m in details.get("modes") or [] if m.get("setByLogic")],
         }
+
+
+class OutputSensor(BlockOutputEntity, SensorEntity):
+    """A number output of the block (power setpoint in kW, priority)."""
+
+    def __init__(self, coordinator, subentry, output) -> None:
+        super().__init__(coordinator, subentry, output)
+        if output.unit == "kW":
+            self._attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
+            self._attr_device_class = SensorDeviceClass.POWER
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> float | None:
+        value = self._value()
+        return None if value is None else float(value)
+
