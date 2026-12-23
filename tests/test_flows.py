@@ -289,3 +289,50 @@ async def test_preflight_button(hass: HomeAssistant, mock_fetch) -> None:
     (message,) = messages
     assert "Ready for an upload" in message and "16.1.2.3" in message
     assert "nothing was written" in message
+
+
+async def test_reconfigure_connection(hass: HomeAssistant, mock_fetch) -> None:
+    """Change the address; empty password keeps the stored one; other Miniservers refused."""
+    entry = await _setup(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "reconfigure"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"host": "192.0.2.10", "port": 80, "username": "user", "verify_ssl": False},
+    )
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
+    assert entry.data["host"] == "192.0.2.10" and entry.data["port"] == 80
+    assert entry.data["password"] == "secret"  # kept
+
+    other = {**mock_fetch.return_value, "msInfo": {"serialNr": "OTHER", "msName": "x"}}
+    with patch("custom_components.loxone_block_builder.config_flow.fetch_structure", return_value=other):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {"host": "192.0.2.11", "port": 80, "username": "user", "verify_ssl": False},
+        )
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "wrong_miniserver"
+    assert entry.data["host"] == "192.0.2.10"
+
+
+async def test_preflight_skips_ftp_for_cloud_dns(hass: HomeAssistant, mock_fetch) -> None:
+    from custom_components.loxone_block_builder.program_access import async_preflight
+
+    from .test_preflight import FakeFTP
+
+    async def fake_fetch(session, host, port, user, password, path, verify_ssl=True):
+        return {
+            "/jdev/sps/state": b'{"LL": {"value": "5", "Code": "200"}}',
+            "/jdev/cfg/version": b'{"LL": {"value": "17.0", "Code": "200"}}',
+            "/dev/fslist/prog": b"sps_0001_20260101120000.zip\n",
+        }[path]
+
+    FakeFTP.calls = []
+    with (
+        patch("custom_components.loxone_block_builder.program_access.fetch_bytes", fake_fetch),
+        patch("custom_components.loxone_block_builder.preflight.ftplib.FTP", FakeFTP),
+    ):
+        result = await async_preflight(hass, {**LOGIN, "host": "https://dns.loxonecloud.com/TEST0000"})
+    assert FakeFTP.calls == []  # never tried FTP against the cloud
+    assert result.checks[0].status == "fail" and result.checks[-1].label == "FTP"
+    assert "Reconfigure" in result.checks[-1].detail and not result.ready

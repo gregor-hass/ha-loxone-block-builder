@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Loxone Miniserver",
-        "description": "Enter the Miniserver address and a Loxone user. Loxone Block Builder only reads from the Miniserver in this version.",
+        "description": "Enter the Miniserver address and a Loxone user. Loxone Block Builder reads from the Miniserver; it only sends values to the virtual inputs it created, while a block's sync switch is on.",
         "data": {
           "host": "Host (IP, hostname or Cloud DNS address)",
           "port": "Port",
@@ -22,6 +22,17 @@
           "username": "Username",
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Change Miniserver connection",
+        "description": "Change the address, port, login or SSL setting. Your blocks are kept. Leave the password empty to keep the stored one. For uploads use the local address (e.g. 192.168.1.10, port 80 without SSL verification, or 443), not Cloud DNS.",
+        "data": {
+          "host": "Host (IP, hostname or Cloud DNS address)",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password (empty: keep)",
+          "verify_ssl": "Verify SSL certificate"
+        }
       }
     },
     "error": {
@@ -31,7 +42,9 @@
     },
     "abort": {
       "already_configured": "This Miniserver is already set up.",
-      "reauth_successful": "Login updated."
+      "reauth_successful": "Login updated.",
+      "reconfigure_successful": "Connection updated. The integration was reloaded.",
+      "wrong_miniserver": "That is a different Miniserver (other serial number). Add it as a new integration instead."
     }
   },
   "entity": {

@@ -84,7 +84,14 @@ async def async_preflight(hass: HomeAssistant, data: dict[str, Any]) -> Prefligh
         result.add("Miniserver login", FAIL, f"Refused ({err})")
     except CannotConnect as err:
         result.add("Miniserver reachable", FAIL, str(err))
-    result.checks += await hass.async_add_executor_job(
-        ftp_checks, host, data[CONF_USERNAME], data[CONF_PASSWORD]
-    )
+    if result.checks[0].status == OK:
+        result.checks += await hass.async_add_executor_job(
+            ftp_checks, host, data[CONF_USERNAME], data[CONF_PASSWORD]
+        )
+    else:
+        result.add(
+            "FTP", WARN,
+            "Not checked: FTP needs the local address. Change it with the Miniserver entry's "
+            "⋮ → Reconfigure, then check again.",
+        )
     return result

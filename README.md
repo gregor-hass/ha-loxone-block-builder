@@ -6,7 +6,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.7.0-pre.2.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.0-pre.3.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive) that you apply with Loxone
@@ -27,6 +27,10 @@ shows (read-only) whether it could work. See [docs/architecture.md](docs/archite
    click **Submit**.
 
 You now have a device called **Loxone Block Builder** with the three sensors.
+
+To change the address, port, login or SSL setting later (for example from Cloud DNS to
+the local address, which uploads need), use the entry's **⋮ → Reconfigure**. Your blocks
+are kept; leave the password empty to keep the stored one.
 
 ## Add a Loxone block
 
@@ -67,7 +71,7 @@ starting with "vi "). The result page says which way was used.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.0-pre.2*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.0-pre.3*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -114,7 +118,8 @@ is reloaded. It only reads: no commands are sent over it in this version.
 an upload from Home Assistant could work, without writing anything: local address (not
 Cloud DNS), Miniserver state and firmware, current program, FTP reachable and login
 accepted (FTP is off by default since firmware 16.1), `/prog` listing, and no pending
-`sps_new` file. Uploading itself stays switched off.
+`sps_new` file. With a Cloud DNS address FTP is not checked (it needs the local
+address). Uploading itself stays switched off.
 
 ## Back up the Miniserver program
 

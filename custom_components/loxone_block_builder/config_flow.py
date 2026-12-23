@@ -109,6 +109,43 @@ class LoxoneBlockBuilderConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change address, port, login or SSL; blocks and settings are kept.
+
+        An empty password keeps the stored one. It must be the same Miniserver
+        (same serial number).
+        """
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**entry.data, **user_input, CONF_PORT: int(user_input[CONF_PORT])}
+            if not user_input.get(CONF_PASSWORD):
+                data[CONF_PASSWORD] = entry.data[CONF_PASSWORD]
+            structure, errors = await self._validate(data)
+            if structure is not None:
+                await self.async_set_unique_id(structure.get("msInfo", {}).get("serialNr"))
+                self._abort_if_unique_id_mismatch(reason="wrong_miniserver")
+                return self.async_update_reload_and_abort(entry, data=data)
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST): TextSelector(),
+                vol.Required(CONF_PORT): NumberSelector(
+                    NumberSelectorConfig(min=1, max=65535, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Required(CONF_USERNAME): TextSelector(),
+                vol.Optional(CONF_PASSWORD): PASSWORD_SELECTOR,
+                vol.Required(CONF_VERIFY_SSL): bool,
+            }
+        )
+        current = {k: v for k, v in entry.data.items() if k != CONF_PASSWORD}
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or current),
+            errors=errors,
+        )
+
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         """Start re-login when the Miniserver rejects the stored password."""
         return await self.async_step_reauth_confirm()
