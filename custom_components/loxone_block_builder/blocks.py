@@ -140,3 +140,26 @@ def mode_names(data: dict) -> list[str] | None:
     if charging.get("control") == CONTROL_LOXONE and charging.get("modes"):
         return list(charging["modes"])[:MAX_MODES]
     return None
+
+
+def limit_range(structure: dict | None, data: dict) -> tuple[float, float] | None:
+    """The Wallbox block's power limit range in kW (details min/max), if it reports one.
+
+    The block is found by its UUID, else by its name (older entries have no UUID).
+    """
+    controls = (structure or {}).get("controls") or {}
+    control = controls.get(data.get("block_uuid") or "")
+    if control is None:
+        named = [c for c in controls.values()
+                 if c.get("type") == "Wallbox2" and c.get("name") == data.get("name")]
+        control = named[0] if len(named) == 1 else None
+    details = (control or {}).get("details") or {}
+    low, high = details.get("min"), details.get("max")
+    if not isinstance(low, (int, float)) or not isinstance(high, (int, float)) or low > high:
+        return None
+    return float(low), float(high)
+
+
+def clamp(value: float, bounds: tuple[float, float] | None) -> float:
+    """value kept inside bounds (unchanged without bounds)."""
+    return value if bounds is None else min(max(value, bounds[0]), bounds[1])

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigSubentryData
@@ -159,6 +161,10 @@ async def test_switch_sends_the_charging_limit_number(hass: HomeAssistant, mock_
         sent.append((target, value))
 
     hass.states.async_set("binary_sensor.car", "off")
+    structure = copy.deepcopy(mock_fetch.return_value)
+    structure["controls"][BLOCK] = {"name": "Wallbox", "type": "Wallbox2",
+                                    "details": {"min": 4.16, "max": 11}}
+    mock_fetch.return_value = structure
     entry = MockConfigEntry(
         domain=DOMAIN, version=3, title="Test Miniserver", unique_id="TEST0000SERIAL", data=LOGIN,
         subentries_data=[ConfigSubentryData(
@@ -175,7 +181,9 @@ async def test_switch_sends_the_charging_limit_number(hass: HomeAssistant, mock_
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-        assert hass.states.get("number.wallbox_charging_limit").state == "11.0"
+        state = hass.states.get("number.wallbox_charging_limit")
+        assert state.state == "11.0"
+        assert (state.attributes["min"], state.attributes["max"]) == (4.16, 11.0)  # the block's range
         await hass.services.async_call(
             "switch", "turn_on", {"entity_id": "switch.wallbox_sync_values_to_loxone"}, blocking=True
         )
@@ -188,3 +196,20 @@ async def test_switch_sends_the_charging_limit_number(hass: HomeAssistant, mock_
         )
         await hass.async_block_till_done()
         assert sent[-1] == (uuids["Wallbox Limit"], "7.4")
+        state_obj = hass.states.get("number.wallbox_charging_limit")
+        hass.states.async_set("number.wallbox_charging_limit", "20", state_obj.attributes)
+        await hass.async_block_till_done()
+        assert sent[-1] == (uuids["Wallbox Limit"], "11")  # kept inside the block's range
+
+
+def test_limit_range_comes_from_the_block() -> None:
+    from custom_components.loxone_block_builder.blocks import clamp, limit_range
+
+    structure = {"controls": {"b1": {"type": "Wallbox2", "name": "Wallbox",
+                                     "details": {"min": 4.16, "max": 11}}}}
+    assert limit_range(structure, {"block_uuid": "b1"}) == (4.16, 11.0)
+    assert limit_range(structure, {"name": "Wallbox"}) == (4.16, 11.0)  # older entries
+    assert limit_range(structure, {"block_uuid": "other", "name": "Other"}) is None
+    assert limit_range({"controls": {"b1": {"details": {}}}}, {"block_uuid": "b1"}) is None
+    assert clamp(22, (4.16, 11.0)) == 11.0 and clamp(1, (4.16, 11.0)) == 4.16
+    assert clamp(22, None) == 22

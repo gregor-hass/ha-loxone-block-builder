@@ -34,7 +34,7 @@ from homeassistant.util import dt as dt_util
 
 from . import LoxoneBlockBuilderConfigEntry
 from .block_flow import CONF_BLOCK_TYPE, CONF_NAME
-from .blocks import BLOCK_TYPES
+from .blocks import BLOCK_TYPES, clamp, limit_range
 from .const import DOMAIN
 from .miniserver import CannotConnect, InvalidAuth, send_value
 from .number import limit_unique_id
@@ -177,6 +177,9 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         if not item.entity_id and item.kind != "constant":
             return  # the limit number is not there (yet)
         value = convert(item.kind, self.hass.states.get(item.entity_id) if item.entity_id else None)
+        if value is not None and item.kind == "power_limit":
+            # Inside the block's own range (also for a chosen limit entity).
+            value = clamp(value, limit_range(self._entry.runtime_data.data, self._data))
         if value is None or (not force and value == item.last_sent):
             return
         data = self._entry.data
