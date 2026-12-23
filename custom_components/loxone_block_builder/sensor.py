@@ -27,6 +27,7 @@ from .block_flow import (
     CONF_CATEGORY,
     CONF_INPUTS,
     CONF_ROOM,
+    STATUS_APPLIED,
     STATUS_DRAFT,
 )
 from .blocks import BLOCK_TYPES
@@ -148,7 +149,7 @@ class BlockStatusSensor(SensorEntity):
     _attr_translation_key = "block_status"
     _attr_icon = "mdi:puzzle"
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = [STATUS_DRAFT]
+    _attr_options = [STATUS_DRAFT, STATUS_APPLIED]
 
     def __init__(self, subentry: ConfigSubentry) -> None:
         """Initialize from the subentry."""

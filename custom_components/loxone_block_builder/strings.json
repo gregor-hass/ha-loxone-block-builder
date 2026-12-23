@@ -61,7 +61,8 @@
       "block_status": {
         "name": "Status",
         "state": {
-          "draft": "Draft"
+          "draft": "Draft",
+          "applied": "On the Miniserver"
         }
       },
       "live_connection": {
@@ -102,7 +103,7 @@
       "step": {
         "block": {
           "title": "Add Loxone block",
-          "description": "**Step 1 of 5: type and place.** Choose the block type, its name and where it appears in the Loxone app.\n\nNothing is written to the Miniserver in this dialog. At the end you get the changed program as a download, and the block is saved here as a draft.\n\n_Loxone Block Builder {version}_",
+          "description": "**Step 1 of 5: type and place.** Choose the block type, its name and where it appears in the Loxone app.\n\nNothing is written to the Miniserver until the separate page \"Upload and restart the Miniserver now\", which you can choose at the end and must confirm. Otherwise you get the changed program as a download, and the block is saved here as a draft.\n\n_Loxone Block Builder {version}_",
           "data": {
             "block_type": "Block type",
             "name": "Block name",
@@ -136,11 +137,11 @@
         },
         "confirm": {
           "title": "Check the draft",
-          "description": "**Step 3 of 5: check.** This is what will be added:\n\n{summary}\n\n**Next:** you choose whether to back up the current program. Then the program is read from the Miniserver, the block is added to a copy and the copy is checked. Nothing is sent to the Miniserver and it is not restarted.\n\n_Loxone Block Builder {version}_"
+          "description": "**Step 3 of 5: check.** This is what will be added:\n\n{summary}\n\n**Next:** you choose whether to back up the current program. Then the program is read from the Miniserver, the block is added to a copy and the copy is checked. Nothing is sent to the Miniserver on these pages; uploading is a separate page after the result, which you must confirm.\n\n_Loxone Block Builder {version}_"
         },
         "backup": {
           "title": "Back up the current program?",
-          "description": "**Step 4 of 5: backup.** When you press Submit, the current program is read from the Miniserver (read-only). With backup on, it is first saved in /config/loxone_block_builder/backups/ as the original file and as a .Loxone project you can open in Loxone Config, and both are read back to check them.\n\nThen the block is added to a copy of the program and the copy is checked. This can take up to a minute. Nothing is sent to the Miniserver.\n\n_Loxone Block Builder {version}_",
+          "description": "**Step 4 of 5: backup.** When you press Submit, the current program is read from the Miniserver (read-only). With backup on, it is first saved in /config/loxone_block_builder/backups/ as the original file and as a .Loxone project you can open in Loxone Config, and both are read back to check them.\n\nThen the block is added to a copy of the program and the copy is checked. This can take up to a minute. Nothing is sent to the Miniserver on this page; uploading is a separate, explicit page after the result.\n\n_Loxone Block Builder {version}_",
           "data": {
             "backup_first": "Back up the current program first"
           },
@@ -150,11 +151,15 @@
         },
         "result": {
           "title": "Step 5 of 5: result",
-          "description": "{report}\n\n_Loxone Block Builder {version}_"
+          "description": "{report}\n\n_Loxone Block Builder {version}_",
+          "menu_options": {
+            "finish": "Finish: save the block in Home Assistant only (nothing is uploaded)",
+            "apply": "Upload to the Miniserver… (opens the confirmation page; nothing is uploaded yet)"
+          }
         },
         "edit": {
           "title": "Edit Loxone block",
-          "description": "**Step 1 of 5: type and place.** Change the name or where the block appears in the Loxone app.\n\nNothing is written to the Miniserver in this dialog. Your changes are saved to the draft only when you press Finish on the last page.\n\n_Loxone Block Builder {version}_",
+          "description": "**Step 1 of 5: type and place.** Change the name or where the block appears in the Loxone app.\n\nNothing is written to the Miniserver until the separate, confirmed page \"Upload and restart the Miniserver now\" at the end. Your changes are saved to the draft only when you press Finish on the last page.\n\n_Loxone Block Builder {version}_",
           "data": {
             "block_type": "Block type",
             "name": "Block name",
@@ -170,20 +175,36 @@
         },
         "generate": {
           "title": "Working…"
+        },
+        "apply": {
+          "title": "⚠️ Upload and restart the Miniserver now",
+          "description": "**This is the step that really changes your Miniserver.** When you tick the box and press Submit, Home Assistant will:\n\n1. check again: local address, Miniserver running, FTPS login, nothing pending (read-only)\n2. check that the Miniserver still runs `{program}`, the program the change was made from (read-only)\n3. back up that program to /config/loxone_block_builder/backups/ and read the backup back\n4. **upload** the changed program with **{block}** over FTPS as /prog/sps_new.zip, read back and compared\n5. **restart** the Miniserver's program, which loads the new program. For a moment the house logic stops and starts again.\n6. wait until it runs again and check that it runs exactly the uploaded program\n\nIf a check in steps 1 to 3 fails, nothing is uploaded. Without the box ticked, nothing happens; close the dialog to cancel.\n\n_Loxone Block Builder {version}_",
+          "data": {
+            "upload_and_restart": "Yes, upload this program to the Miniserver and restart it now"
+          }
+        },
+        "applying": {
+          "title": "Uploading and restarting…"
+        },
+        "applied": {
+          "title": "Upload result",
+          "description": "{report}\n\n_Loxone Block Builder {version}_"
         }
       },
       "error": {
         "name_empty": "Enter a name.",
         "name_exists": "A block with this name already exists.",
         "entity_not_found": "This entity does not exist.",
-        "wrong_unit": "This entity has a unit the block cannot use."
+        "wrong_unit": "This entity has a unit the block cannot use.",
+        "not_confirmed": "Tick the box to upload and restart. To cancel, close the dialog: nothing is uploaded."
       },
       "abort": {
         "not_loaded": "The Miniserver is not connected, so its rooms and categories can't be read. Check the Loxone Block Builder entry (it may need a new login), then try again.",
-        "reconfigure_successful": "The draft was updated. Nothing was written to the Miniserver."
+        "reconfigure_successful": "The block was updated in Home Assistant."
       },
       "progress": {
-        "generate": "Reading the program from the Miniserver, saving the backup if you chose it, adding the block to a copy and checking the copy. This can take up to a minute. Nothing is sent to the Miniserver.\n\n_Loxone Block Builder {version}_"
+        "generate": "Reading the program from the Miniserver, saving the backup if you chose it, adding the block to a copy and checking the copy. This can take up to a minute. Nothing is sent to the Miniserver on this page.\n\n_Loxone Block Builder {version}_",
+        "apply": "Checking, backing up, uploading the program over FTPS and restarting the Miniserver, then checking that it runs the new program. This can take a few minutes. Do not restart Home Assistant meanwhile.\n\n_Loxone Block Builder {version}_"
       }
     }
   }

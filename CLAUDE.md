@@ -6,6 +6,11 @@
   inputs the tool generated for a block, only while that block's "Sync values to Loxone"
   switch is on (off by default). Do not widen it (other objects, programs, restarts)
   without new approval.
+- The upload (FTPS `sps_new.zip` plus `/jdev/sps/restart`) runs only from the block
+  dialog's page "Upload and restart the Miniserver now", after the owner ticks its box.
+  That tick is the owner's approval for that one upload. Claude never starts it, never
+  ticks it, and never drives that page through the Home Assistant API. No other code
+  may upload or restart.
 - The live connection (websocket) may log in (short-lived web token), keep alive, receive
   states and log out. Sending commands over it (jdev/sps/io/...) needs the same approval
   as any other write.

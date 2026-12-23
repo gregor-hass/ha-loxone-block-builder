@@ -193,7 +193,8 @@ def report(result: Preflight) -> str:
     lines += [
         "",
         "🔒 This was a read-only check: nothing was written to the Miniserver and it was "
-        "not restarted. Uploading is still switched off in this version.",
+        "not restarted. Uploading happens only on the block dialog's page \"Upload and restart "
+        "the Miniserver now\", after you tick its box.",
         "",
         "FTP is used with TLS (FTPS): login and files are encrypted.",
     ]

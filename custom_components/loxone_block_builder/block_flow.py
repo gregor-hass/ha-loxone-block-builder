@@ -1,7 +1,9 @@
 """The "Add Loxone block" dialog (a config subentry flow).
 
-Stores the block as a draft subentry of the Miniserver entry. Nothing is written
-to the Miniserver here.
+Stores the block as a subentry of the Miniserver entry. Every page reads only, except
+ONE: "Upload and restart the Miniserver now" (step apply). It is reached only by
+choosing it explicitly on the result page, and runs only when its confirmation box
+is ticked.
 """
 
 from __future__ import annotations
@@ -29,9 +31,10 @@ from homeassistant.helpers.selector import (
 from .blocks import BLOCK_TYPES, KINDS, BlockDefinition
 from .const import VERSION
 from .downloads import async_add_download
+from .apply import Generated, async_apply
 from .generator import ValueInput, generate
 from .miniserver import CannotConnect, InvalidAuth, named_items
-from .program import ProgramError
+from .program import ProgramError, sha256
 from .program_access import async_check_program, backup_folder
 from .program import backup as save_backup
 
@@ -41,7 +44,9 @@ CONF_ROOM = "room"
 CONF_CATEGORY = "category"
 CONF_INPUTS = "inputs"
 CONF_BACKUP_FIRST = "backup_first"
+CONF_CONFIRM_UPLOAD = "upload_and_restart"
 STATUS_DRAFT = "draft"
+STATUS_APPLIED = "applied"
 
 
 class BlockSubentryFlow(ConfigSubentryFlow):
@@ -54,6 +59,9 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         self._backup_first: bool = True
         self._task: asyncio.Task[str] | None = None
         self._result_shown = False
+        self._generated: Generated | None = None
+        self._apply_task: asyncio.Task | None = None
+        self._applied_report: str = ""
 
     # ---- every page carries the version line ----------------------------
 
@@ -250,6 +258,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             self._backup_first = user_input[CONF_BACKUP_FIRST]
             self._result_shown = False
+            self._generated = None
             return await self.async_step_generate()
         return self.async_show_form(
             step_id="backup",
@@ -273,24 +282,106 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         self._task = None
         return self.async_show_progress_done(next_step_id="result")
 
+    def _finish(self) -> SubentryFlowResult:
+        if self.source == "reconfigure":
+            return self.async_update_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=self._data[CONF_NAME],
+                data=self._data,
+            )
+        return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
+
     async def async_step_result(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Show checks and download links; finishing saves the draft."""
+        """Show checks and download links.
+
+        With an uploadable package: a menu, "save the draft only" or "go to the upload
+        page". Nothing is uploaded from here.
+        """
+        if self._generated is not None:
+            return self.async_show_menu(
+                step_id="result",
+                menu_options=["finish", "apply"],
+                description_placeholders={"report": self._report, "version": VERSION},
+            )
         # Only a submit of this page finishes: when generation ends at once, Home
         # Assistant passes the backup page's answer on to here.
         if user_input is not None and self._result_shown:
-            if self.source == "reconfigure":
-                return self.async_update_and_abort(
-                    self._get_entry(),
-                    self._get_reconfigure_subentry(),
-                    title=self._data[CONF_NAME],
-                    data=self._data,
-                )
-            return self.async_create_entry(title=self._data[CONF_NAME], data=self._data)
+            return self._finish()
         self._result_shown = True
         return self.async_show_form(
             step_id="result",
             data_schema=vol.Schema({}),
             description_placeholders={"report": self._report},
+        )
+
+    async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Save the draft in Home Assistant. Nothing is uploaded."""
+        return self._finish()
+
+    # ---- the ONE step that writes to the Miniserver --------------------
+
+    async def async_step_apply(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Upload and restart the Miniserver now: only with the box ticked."""
+        if self._generated is None:
+            return self._finish()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get(CONF_CONFIRM_UPLOAD) is True:
+                return await self.async_step_applying()
+            errors["base"] = "not_confirmed"
+        return self.async_show_form(
+            step_id="apply",
+            data_schema=vol.Schema({vol.Required(CONF_CONFIRM_UPLOAD, default=False): bool}),
+            errors=errors,
+            description_placeholders={
+                "block": self._data[CONF_NAME],
+                "program": self._generated.base_name,
+            },
+        )
+
+    async def async_step_applying(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Run the upload while a progress page is shown."""
+        if self._apply_task is None:
+            generated, self._generated = self._generated, None  # one upload per generation
+            self._apply_task = self.hass.async_create_task(
+                async_apply(self.hass, dict(self._get_entry().data), generated)
+            )
+        if not self._apply_task.done():
+            return self.async_show_progress(
+                step_id="applying", progress_action="apply", progress_task=self._apply_task
+            )
+        try:
+            outcome = self._apply_task.result()
+            lines, ok, written = outcome.lines, outcome.ok, outcome.written
+        except Exception as err:  # noqa: BLE001 - shown to the user, never raised
+            lines, ok, written = [f"❌ Unexpected error: {err}"], False, True
+        self._apply_task = None
+        if ok:
+            self._data["status"] = STATUS_APPLIED
+            head = f"## ✅ Uploaded and running: {self._data[CONF_NAME]} is on the Miniserver"
+        elif written:
+            head = "## ❌ Upload or restart did not finish"
+        else:
+            head = "## ❌ Nothing uploaded"
+        tail = (
+            "🔒 Nothing was written to the Miniserver and it was not restarted."
+            if not written else ""
+        )
+        self._applied_report = "\n\n".join(
+            [head, "**What was done:**", *lines, *([tail] if tail else []),
+             "Press **Submit** to save the block in Home Assistant."]
+        )
+        return self.async_show_progress_done(next_step_id="applied")
+
+    async def async_step_applied(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Show what the upload did; Submit saves the block."""
+        if user_input is not None:
+            return self._finish()
+        return self.async_show_form(
+            step_id="applied",
+            data_schema=vol.Schema({}),
+            description_placeholders={"report": self._applied_report},
         )
 
     async def _generate(self, backup_first: bool) -> str:
@@ -402,14 +493,29 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         if result.archive is not None:
             url = async_add_download(self.hass, f"{safe}_sps_new.zip", result.archive)
             links.append(f"[{safe}_sps_new.zip]({url}) (program package)")
+            self._generated = Generated(name, sha256(raw), result.archive)
+            nxt = (
+                "**Next, choose below:**\n"
+                "- **Finish**: saves the block in Home Assistant only. Nothing is uploaded; "
+                "you can review the .Loxone file in Loxone Config first.\n"
+                "- **Upload to the Miniserver**: opens a separate confirmation page. Only "
+                "that page uploads the program and restarts the Miniserver, and only when "
+                "you tick its box."
+            )
+        else:
+            nxt = (
+                f"**Next:** open the .Loxone file in Loxone Config and check the block. "
+                f"Uploading from Home Assistant is not possible for this program: the "
+                f"Miniserver's current program `{name}` is a plain LoxCC file, not the full "
+                "ZIP package an upload needs. Save the project once from Loxone Config to "
+                "the Miniserver, then generate again."
+            )
         return report(
             True,
             f"Changed program ready: {block} added",
             "**Download (links work for 30 minutes):** " + " · ".join(links),
             "⚠️ The files contain your Loxone users and passwords: keep them private.",
-            "**Next:** open the .Loxone file in Loxone Config and check the block. "
-            "Do not save it to the Miniserver yet; uploading from here comes in a later "
-            "version, and only after you confirm it.",
+            nxt,
         )
 
 

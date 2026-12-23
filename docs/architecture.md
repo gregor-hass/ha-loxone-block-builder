@@ -200,3 +200,14 @@ Please reconnect using TLS". AUTH TLS before the login, PROT P for data, and dat
 connections reuse the control connection's TLS session. The certificate is checked unless
 SSL verification is off for the entry.
 
+## Apply (0.7.0-pre.8)
+
+`apply.py` runs only from the block dialog's page "Upload and restart the Miniserver now"
+(step `apply`, reached from the result menu, needs the `upload_and_restart` box). Order:
+readiness (preflight) → drift check (name and SHA-256 of the newest program equal the
+generation base) → mandatory backup → FTPS upload (temporary name, read-back, rename to
+`sps_new.zip`) → `GET /jdev/sps/restart` → wait until state 5 and a new newest program
+file (as lox does: loading renames `sps_new.zip`) → download and compare the program XML
+with the uploaded package. A failure before the upload writes nothing. One upload per
+generation. Upload needs a ZIP base; a plain LoxCC base gives only the download.
+

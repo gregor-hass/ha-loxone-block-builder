@@ -6,14 +6,15 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.7.0-pre.7.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.0-pre.8.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive) that you apply with Loxone
 Config. Each block has a **Sync values to Loxone** switch (off by default) that sends the
-mapped entities to the block's virtual inputs. It never uploads a program or restarts the
-Miniserver; uploading is prepared in code but switched off, and **Check upload readiness**
-shows (read-only) whether it could work. See [docs/architecture.md](docs/architecture.md) for the plan.
+mapped entities to the block's virtual inputs. A program is uploaded and the Miniserver
+restarted **only** on the dialog's separate page **Upload and restart the Miniserver now**,
+after you tick its box (see below). **Check upload readiness** shows (read-only) whether
+an upload could work. See [docs/architecture.md](docs/architecture.md) for the plan.
 
 ## Install with HACS
 
@@ -74,7 +75,7 @@ starting with "vi "). The result page says which way was used.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.0-pre.7*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.0-pre.8*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -123,7 +124,32 @@ Cloud DNS), Miniserver state and firmware, current program, FTP reachable and lo
 accepted over TLS (FTPS: the Miniserver refuses plain FTP; FTP is off by default since
 firmware 16.1), `/prog` listing, and no pending
 `sps_new` file. With a Cloud DNS address FTP is not checked (it needs the local
-address). Uploading itself stays switched off.
+address).
+
+## Upload to the Miniserver
+
+After the block dialog generated the changed program, its result page offers two choices:
+
+- **Finish** saves the block in Home Assistant only. Nothing is uploaded.
+- **Upload to the Miniserver…** opens a separate page, **⚠️ Upload and restart the
+  Miniserver now**. It is the only place that writes the program. It runs only when you
+  tick **Yes, upload this program to the Miniserver and restart it now** and press Submit:
+
+  1. readiness checks again (read-only)
+  2. drift check: the Miniserver must still run the program the change was made from,
+     so changes made meanwhile in Loxone Config or the app are not lost (read-only)
+  3. backup of that program to `/config/loxone_block_builder/backups/`, read back
+  4. **upload** over FTPS as `/prog/sps_new.zip`, read back and compared
+  5. **restart** of the Miniserver's program, which loads it (the house logic stops briefly)
+  6. wait until it runs again, then check it runs exactly the uploaded program
+
+  If any of steps 1 to 3 fails, nothing is uploaded. The result page lists every step; on
+  success the block's status becomes **On the Miniserver**. To go back, open the backup's
+  `.Loxone` file in Loxone Config and save it to the Miniserver.
+
+Uploading needs the program's full ZIP package on the Miniserver. If its newest program is
+a plain `.LoxCC` file, only the download is offered: save the project once from Loxone
+Config to the Miniserver, then generate again.
 
 ## Back up the Miniserver program
 

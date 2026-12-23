@@ -61,8 +61,10 @@ async def _generate(hass: HomeAssistant, flow_id: str, backup_first: bool, progr
             assert result["description_placeholders"]["version"]
             await hass.async_block_till_done()
             result = await hass.config_entries.subentries.async_configure(flow_id)
-    # A failed or quick run may skip the progress page; it always lands on the result.
-    assert result["type"] is FlowResultType.FORM and result["step_id"] == "result"
+    # A failed or quick run may skip the progress page; it always lands on the result
+    # (a menu when the program can be uploaded).
+    assert result["type"] in (FlowResultType.FORM, FlowResultType.MENU)
+    assert result["step_id"] == "result"
     return result
 
 
@@ -158,7 +160,10 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     assert "VirtualIn (digital): Wallbox HA Vc" in report and "/api/loxone_block_builder/download/" in report
     assert "Nothing was written to the Miniserver" in report
     assert "save **Wallbox HA** as a draft" in report
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.MENU and result["menu_options"] == ["finish", "apply"]
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "finish"}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
@@ -208,7 +213,9 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     report = result["description_placeholders"]["report"]
     assert "✅ Backup saved and read back" in report
     assert "save the changes to the draft" in report
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "finish"}
+    )
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
 
@@ -237,16 +244,74 @@ async def test_download_link(hass: HomeAssistant, hass_client, mock_fetch) -> No
     assert resp.status == 404
 
 
-def test_upload_is_disabled() -> None:
-    import pytest
+def test_only_the_apply_step_uploads() -> None:
+    """deploy (FTPS upload) is used by apply.py only, and apply.py by the dialog only."""
+    import pathlib
 
-    from custom_components.loxone_block_builder import deploy
+    folder = pathlib.Path(__file__).parent.parent / "custom_components" / "loxone_block_builder"
+    users = {p.name for p in folder.glob("*.py") if "upload_program" in p.read_text() and p.name != "deploy.py"}
+    assert users == {"apply.py"}
+    users = {p.name for p in folder.glob("*.py") if "async_apply" in p.read_text() and p.name != "apply.py"}
+    assert users == {"block_flow.py"}
+    restarts = {p.name for p in folder.glob("*.py") if '"/jdev/sps/restart"' in p.read_text()}
+    assert restarts == {"apply.py"}
 
-    assert deploy.UPLOAD_ENABLED is False
-    with pytest.raises(deploy.UploadDisabled):
-        deploy.upload_program("h", "u", "p", b"x")
-    with pytest.raises(deploy.UploadDisabled):
-        deploy.wait_until_running(lambda: 5)
+
+async def _to_result_menu(hass: HomeAssistant, entry):
+    _ha_entities(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "block"), context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"block_type": "wallbox", "name": "Wallbox HA", "room": "Carport"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
+    )
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    result = await _generate(hass, result["flow_id"], backup_first=False)
+    assert result["type"] is FlowResultType.MENU
+    assert "Only that page uploads the program" in result["description_placeholders"]["report"]
+    return result
+
+
+async def test_apply_needs_the_box_ticked(hass: HomeAssistant, mock_fetch) -> None:
+    """The upload page uploads nothing without the box; with it, exactly once."""
+    from custom_components.loxone_block_builder.apply import ApplyResult
+
+    entry = await _setup(hass)
+    result = await _to_result_menu(hass, entry)
+    calls = []
+
+    async def fake_apply(hass, data, generated):
+        calls.append(generated)
+        await asyncio.sleep(0)
+        return ApplyResult(ok=True, written=True, lines=["✅ Verified"])
+
+    with patch("custom_components.loxone_block_builder.block_flow.async_apply", fake_apply):
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"next_step_id": "apply"}
+        )
+        assert result["type"] is FlowResultType.FORM and result["step_id"] == "apply"
+        assert result["description_placeholders"]["program"] == "sps_1.zip"
+        assert calls == []  # opening the page uploads nothing
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"upload_and_restart": False}
+        )
+        assert result["errors"] == {"base": "not_confirmed"} and calls == []
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"upload_and_restart": True}
+        )
+        if result["type"] is FlowResultType.SHOW_PROGRESS:
+            assert result["progress_action"] == "apply"
+            await hass.async_block_till_done()
+            result = await hass.config_entries.subentries.async_configure(result["flow_id"])
+    assert len(calls) == 1 and calls[0].base_name == "sps_1.zip" and calls[0].archive
+    assert result["step_id"] == "applied"
+    assert result["description_placeholders"]["report"].startswith("## ✅ Uploaded and running")
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["status"] == "applied"
 
 
 async def test_preflight_button(hass: HomeAssistant, mock_fetch) -> None:
