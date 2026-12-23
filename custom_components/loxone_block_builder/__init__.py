@@ -15,7 +15,7 @@ from .coordinator import StructureCoordinator
 from .downloads import async_register as async_register_downloads
 from .live import LiveStates
 
-PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
 
 type LoxoneBlockBuilderConfigEntry = ConfigEntry[StructureCoordinator]
 
@@ -36,6 +36,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoxoneBlockBuilderConfig
     entry.async_create_background_task(
         hass, coordinator.live.client.run(), name=f"loxone_block_builder live {entry.title}"
     )
+    from .sensor import async_register_devices  # noqa: PLC0415 - platform module
+
+    async_register_devices(entry, hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True

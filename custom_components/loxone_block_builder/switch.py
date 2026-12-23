@@ -25,6 +25,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
@@ -36,6 +37,7 @@ from .block_flow import CONF_BLOCK_TYPE, CONF_NAME
 from .blocks import BLOCK_TYPES
 from .const import DOMAIN
 from .miniserver import CannotConnect, InvalidAuth, send_value
+from .number import limit_unique_id
 from .program import ProgramError
 from .program_access import async_check_program
 from .sync import RESEND_MINUTES, BlockSync, InputSync, convert, format_value
@@ -66,7 +68,10 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         self._entry = entry
         data = subentry.data
         definition = BLOCK_TYPES[data[CONF_BLOCK_TYPE]]
-        self._sync = BlockSync.from_data(data.get(CONF_NAME, subentry.title), definition, dict(data))
+        self._subentry_id = subentry.subentry_id
+        self._data = dict(data)
+        self._definition = definition
+        self._sync = BlockSync.from_data(data.get(CONF_NAME, subentry.title), definition, self._data)
         self._attr_unique_id = f"{subentry.subentry_id}_sync"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
         self._attr_is_on = False
@@ -104,6 +109,11 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
 
     async def _start(self) -> None:
         self._stop()
+        # The Charging limit number of this block (Home Assistant control), by unique ID.
+        limit = er.async_get(self.hass).async_get_entity_id(
+            "number", DOMAIN, limit_unique_id(self._subentry_id)
+        ) or ""
+        self._sync = BlockSync.from_data(self._sync.block_name, self._definition, self._data, limit)
         await self._resolve()
         self._unsubs.append(async_track_state_change_event(
             self.hass, [i.entity_id for i in self._sync.inputs if i.entity_id], self._on_change
@@ -164,6 +174,8 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         """Send one value if it is usable (and changed, unless forced)."""
         if not self._attr_is_on or item.uuid is None:
             return
+        if not item.entity_id and item.kind != "constant":
+            return  # the limit number is not there (yet)
         value = convert(item.kind, self.hass.states.get(item.entity_id) if item.entity_id else None)
         if value is None or (not force and value == item.last_sent):
             return

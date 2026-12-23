@@ -103,10 +103,12 @@ class BlockSync:
     inputs: list[InputSync] = field(default_factory=list)
 
     @classmethod
-    def from_data(cls, block_name: str, definition: BlockDefinition, data: dict) -> BlockSync:
+    def from_data(
+        cls, block_name: str, definition: BlockDefinition, data: dict, limit_entity: str = ""
+    ) -> BlockSync:
         """From the block's stored data (inputs and charging settings)."""
         sync = cls(block_name)
-        for block_input, entity_id in feeds(definition, data):
+        for block_input, entity_id in feeds(definition, data, limit_entity):
             sync.inputs.append(InputSync(
                 block_input.key, entity_id, block_input.kind,
                 vi_title(block_name, block_input.loxone),

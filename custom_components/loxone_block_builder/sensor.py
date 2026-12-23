@@ -72,12 +72,28 @@ async def async_setup_entry(
 ) -> None:
     """Add the structure sensors."""
     coordinator = entry.runtime_data
-    registry = dr.async_get(hass)
-    hub = registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **hub_device_info(coordinator)
-    )
     async_add_entities(StructureSensor(coordinator, d) for d in SENSORS)
     async_add_entities([LiveConnectionSensor(coordinator)])
+    for subentry_id, subentry in entry.subentries.items():
+        if subentry.subentry_type != "block":
+            continue
+        definition = BLOCK_TYPES[subentry.data[CONF_BLOCK_TYPE]]
+        entities: list[SensorEntity] = [BlockStatusSensor(subentry)]
+        if definition.control_type == "Wallbox2":
+            entities.append(ChargingModeSensor(coordinator, subentry))
+        async_add_entities(entities, config_subentry_id=subentry_id)
+
+
+@callback
+def async_register_devices(entry: LoxoneBlockBuilderConfigEntry, hass: HomeAssistant) -> None:
+    """The hub device and one named device per block, before the platforms start.
+
+    Every block entity then gets the block's name in its entity ID.
+    """
+    registry = dr.async_get(hass)
+    hub = registry.async_get_or_create(
+        config_entry_id=entry.entry_id, **hub_device_info(entry.runtime_data)
+    )
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != "block":
             continue
@@ -93,10 +109,6 @@ async def async_setup_entry(
         if device.via_device_id != hub.id:
             # Set by id: works on every supported Home Assistant version.
             registry.async_update_device(device.id, via_device_id=hub.id)
-        entities: list[SensorEntity] = [BlockStatusSensor(subentry)]
-        if definition.control_type == "Wallbox2":
-            entities.append(ChargingModeSensor(coordinator, subentry))
-        async_add_entities(entities, config_subentry_id=subentry_id)
 
 
 def hub_device_info(coordinator: StructureCoordinator) -> DeviceInfo:

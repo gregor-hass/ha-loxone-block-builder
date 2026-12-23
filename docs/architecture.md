@@ -239,3 +239,9 @@ no package. Only the block element is re-serialized (ElementTree writes ` />` li
 Loxone Config); everything else is kept byte for byte. The create-a-block code (copy and
 blueprint) was removed; `blueprints.WALLBOX` remains as a realistic block for tests.
 
+Charging limit (0.7.1-pre.2): with Home Assistant control the block's device has a
+`number` "Charging limit" (RestoreNumber, kW, 0-22, default 11). The sync switch looks
+it up by unique ID (`<subentry>_charging_limit`) and sends it to `<block> Limit`. Block
+devices are created in `async_setup_entry` before the platforms, so every block entity
+ID carries the block name.
+

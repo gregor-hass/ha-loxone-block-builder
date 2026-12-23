@@ -429,25 +429,20 @@ async def _to_charging(hass: HomeAssistant, entry, name="Wallbox HA"):
 
 
 async def test_charging_home_assistant_control(hass: HomeAssistant, mock_fetch) -> None:
-    """One mode "Home Assistant" set by logic; the limit entity feeds valmode1."""
+    """One mode "Home Assistant" set by logic; the limit is the device's own number (11 kW)."""
     entry = await _setup(hass)
-    hass.states.async_set("input_number.limit", "7400", {"unit_of_measurement": "W"})
     result = await _to_charging(hass, entry)
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"control": "home_assistant"}
     )
     assert result["step_id"] == "charging_ha"
+    assert result["description_placeholders"]["limit"] == "11"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"limit": "sensor.temp", "sensor_name": "Mode"}
-    )
-    assert result["errors"] == {"limit": "wrong_unit"}
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"limit": "input_number.limit", "sensor_name": "Car charging mode"}
+        result["flow_id"], {"sensor_name": "Car charging mode"}
     )
     assert result["step_id"] == "confirm"
     summary = result["description_placeholders"]["summary"]
-    assert "Home Assistant control" in summary and "input_number.limit" in summary
-    assert "Car charging mode" in summary
+    assert "Home Assistant control" in summary and "Charging limit" in summary and "11 kW" in summary
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     result = await _generate(hass, result["flow_id"], backup_first=False, program=_fake_program(FULL))
     report = result["description_placeholders"]["report"]
@@ -456,9 +451,16 @@ async def test_charging_home_assistant_control(hass: HomeAssistant, mock_fetch) 
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": "finish"}
     )
-    assert result["data"]["charging"] == {
-        "control": "home_assistant", "limit": "input_number.limit", "sensor_name": "Car charging mode"
-    }
+    assert result["data"]["charging"] == {"control": "home_assistant", "sensor_name": "Car charging mode"}
+    await hass.async_block_till_done()
+
+    # The block's device gets the Charging limit number, 11 kW until changed.
+    limit = next(s for s in hass.states.async_all("number") if s.entity_id.endswith("_charging_limit"))
+    assert float(limit.state) == 11.0 and limit.attributes["unit_of_measurement"] == "kW"
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": limit.entity_id, "value": 7.4}, blocking=True
+    )
+    assert float(hass.states.get(limit.entity_id).state) == 7.4
 
 
 async def test_charging_loxone_modes(hass: HomeAssistant, mock_fetch) -> None:

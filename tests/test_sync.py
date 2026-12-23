@@ -121,12 +121,64 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
 def test_home_assistant_charging_feeds_limit_and_mode() -> None:
     data = {
         "inputs": {"vc": "binary_sensor.car"},
-        "charging": {"control": "home_assistant", "limit": "number.limit"},
+        "charging": {"control": "home_assistant"},
     }
-    sync = BlockSync.from_data("Wallbox", WALLBOX, data)
+    sync = BlockSync.from_data("Wallbox", WALLBOX, data, "number.limit")
     assert [(i.title, i.entity_id, i.kind) for i in sync.inputs] == [
         ("Wallbox Vc", "binary_sensor.car", "binary"),
         ("Wallbox Limit", "number.limit", "power_limit"),
         ("Wallbox HA mode", "", "constant"),
     ]
     assert convert("constant", None) == 1.0
+
+
+async def test_switch_sends_the_charging_limit_number(hass: HomeAssistant, mock_fetch) -> None:
+    """Home Assistant control: the device's Charging limit (11 kW default) and HA mode = 1."""
+    from custom_components.loxone_block_builder.blocks import HA_LIMIT, HA_SELECT
+    from custom_components.loxone_block_builder.generator import ValueInput, link
+
+    from .test_link import BLOCK, FULL
+
+    values = [ValueInput("connected", "Vc", False), ValueInput(HA_LIMIT.connector, HA_LIMIT.loxone, True),
+              ValueInput(HA_SELECT.connector, HA_SELECT.loxone, False)]
+    _, xml = check_archive("x.zip", link(_archive(FULL), block_uuid=BLOCK, program_type="Wallbox",
+                                         value_inputs=values).archive)
+    uuids = find_virtual_inputs(xml, ["Wallbox Vc", "Wallbox Limit", "Wallbox HA mode"])
+    sent: list[tuple[str, str]] = []
+
+    async def fake_check(hass, data):
+        return "sps_1.zip", b"", None, xml
+
+    async def fake_send(session, host, port, user, password, target, value, verify_ssl=True):
+        sent.append((target, value))
+
+    hass.states.async_set("binary_sensor.car", "off")
+    entry = MockConfigEntry(
+        domain=DOMAIN, version=3, title="Test Miniserver", unique_id="TEST0000SERIAL", data=LOGIN,
+        subentries_data=[ConfigSubentryData(
+            subentry_type="block", title="Wallbox", unique_id=None,
+            data={"block_type": "wallbox", "name": "Wallbox", "status": "applied",
+                  "block_uuid": BLOCK, "inputs": {"vc": "binary_sensor.car"},
+                  "charging": {"control": "home_assistant", "sensor_name": "Mode"}},
+        )],
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch("custom_components.loxone_block_builder.switch.async_check_program", fake_check),
+        patch("custom_components.loxone_block_builder.switch.send_value", fake_send),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert hass.states.get("number.wallbox_charging_limit").state == "11.0"
+        await hass.services.async_call(
+            "switch", "turn_on", {"entity_id": "switch.wallbox_sync_values_to_loxone"}, blocking=True
+        )
+        await hass.async_block_till_done()
+        assert sorted(sent) == sorted([
+            (uuids["Wallbox Vc"], "0"), (uuids["Wallbox Limit"], "11"), (uuids["Wallbox HA mode"], "1"),
+        ])
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": "number.wallbox_charging_limit", "value": 7.4}, blocking=True
+        )
+        await hass.async_block_till_done()
+        assert sent[-1] == (uuids["Wallbox Limit"], "7.4")
