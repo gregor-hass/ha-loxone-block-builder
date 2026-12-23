@@ -29,6 +29,20 @@ KINDS: dict[str, dict] = {
         "units": {"Wh": 0.001, "kWh": 1.0, "MWh": 1000.0},
         "target_unit": "kWh",
     },
+    # A power limit you set: a sensor, number or input_number in W or kW.
+    "power_limit": {
+        "domains": ["sensor", "number", "input_number"],
+        "device_class": None,
+        "units": {"W": 0.001, "kW": 1.0},
+        "target_unit": "kW",
+    },
+    # Not an entity: the sync always sends 1 (e.g. keeps a mode selected by logic).
+    "constant": {
+        "domains": [],
+        "device_class": None,
+        "units": None,
+        "target_unit": None,
+    },
     "percent": {
         "domains": ["sensor"],
         "device_class": "battery",
@@ -76,3 +90,40 @@ WALLBOX = BlockDefinition(
 )
 
 BLOCK_TYPES: dict[str, BlockDefinition] = {WALLBOX.key: WALLBOX}
+
+# ---- charging modes (Wallbox) ---------------------------------------------
+CONF_CHARGING = "charging"
+CONTROL_LOXONE = "loxone"
+CONTROL_HA = "home_assistant"
+HA_MODE_NAME = "Home Assistant"
+MAX_MODES = 5  # the Wallbox block has modes 1 to 5 (99 is its manual mode)
+
+# Home Assistant control: mode 1 is selected by logic (setmode1 is kept on) and its
+# power limit comes from an entity (valmode1, kW).
+HA_LIMIT = BlockInput("limit", "Limit", "Power limit (Home Assistant mode)", "power_limit", connector="valmode1")
+HA_SELECT = BlockInput("ha_mode", "HA mode", "Home Assistant mode on", "constant", connector="setmode1")
+
+
+def charging_of(data: dict) -> dict:
+    """The block's charging settings ({} when none were chosen)."""
+    return data.get(CONF_CHARGING) or {}
+
+
+def feeds(definition: BlockDefinition, data: dict) -> list[tuple[BlockInput, str]]:
+    """Every block input fed from Home Assistant: (input, entity id or "" for constants)."""
+    mapped = data.get("inputs") or {}
+    result = [(i, mapped[i.key]) for i in definition.inputs if mapped.get(i.key)]
+    charging = charging_of(data)
+    if charging.get("control") == CONTROL_HA and charging.get("limit"):
+        result += [(HA_LIMIT, charging["limit"]), (HA_SELECT, "")]
+    return result
+
+
+def mode_names(data: dict) -> list[str] | None:
+    """Names for modes 1-5, or None to leave the block's modes as they are."""
+    charging = charging_of(data)
+    if charging.get("control") == CONTROL_HA:
+        return [HA_MODE_NAME]
+    if charging.get("control") == CONTROL_LOXONE and charging.get("modes"):
+        return list(charging["modes"])[:MAX_MODES]
+    return None

@@ -48,6 +48,15 @@ def _ha_entities(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.temp", "20", {"unit_of_measurement": "°C"})
 
 
+async def _loxone_charging(hass: HomeAssistant, result, modes=None):
+    """Charging page: Loxone control, mode names (none = keep), sensor name."""
+    assert result["step_id"] == "charging"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"control": "loxone"})
+    assert result["step_id"] == "charging_loxone"
+    answer = {"sensor_name": "Wallbox mode", **{f"mode_{i}": n for i, n in enumerate(modes or [], 1)}}
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], answer)
+
+
 async def _generate(hass: HomeAssistant, flow_id: str, backup_first: bool, program=None):
     """Submit the backup page, wait on the progress page, land on the result."""
     with program or _fake_program():
@@ -81,6 +90,7 @@ async def test_generation_error_is_reported(hass: HomeAssistant, mock_fetch) -> 
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
     )
+    result = await _loxone_charging(hass, result)
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     bad = b"<html>not a program</html>"
     check, xml = check_archive("sps_1_20260101000000.zip", bad)
@@ -144,6 +154,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
         result["flow_id"],
         {"vc": "binary_sensor.car", "cp": "sensor.power", "mr": "sensor.energy"},
     )
+    result = await _loxone_charging(hass, result)
     assert result["step_id"] == "confirm"
     summary = result["description_placeholders"]["summary"]
     assert "W → kW" in summary and "Wh → kWh" in summary and "Cac (Charging active): not used" in summary
@@ -207,6 +218,7 @@ async def test_add_block_and_edit(hass: HomeAssistant, mock_fetch) -> None:
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
     )
+    result = await _loxone_charging(hass, result)
     assert "(new room)" in result["description_placeholders"]["summary"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     result = await _generate(hass, result["flow_id"], backup_first=True)
@@ -268,6 +280,7 @@ async def _to_result_menu(hass: HomeAssistant, entry):
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
     )
+    result = await _loxone_charging(hass, result)
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     result = await _generate(hass, result["flow_id"], backup_first=False)
     assert result["type"] is FlowResultType.MENU
@@ -309,6 +322,7 @@ async def test_apply_needs_the_box_ticked(hass: HomeAssistant, mock_fetch) -> No
     assert len(calls) == 1 and calls[0].base_name == "sps_1.zip" and calls[0].archive
     assert result["step_id"] == "applied"
     assert result["description_placeholders"]["report"].startswith("## ✅ Uploaded and running")
+    assert "does not show the new block yet" in result["description_placeholders"]["report"]
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"]["status"] == "applied"
@@ -401,3 +415,71 @@ async def test_preflight_skips_ftp_for_cloud_dns(hass: HomeAssistant, mock_fetch
     assert FakeFTP.calls == []  # never tried FTP against the cloud
     assert result.checks[0].status == "fail" and result.checks[-1].label == "FTP"
     assert "Reconfigure" in result.checks[-1].detail and not result.ready
+
+
+async def _to_charging(hass: HomeAssistant, entry, name="Wallbox HA"):
+    _ha_entities(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "block"), context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"block_type": "wallbox", "name": name, "room": "Carport"}
+    )
+    return await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"vc": "binary_sensor.car", "cp": "sensor.power"}
+    )
+
+
+async def test_charging_home_assistant_control(hass: HomeAssistant, mock_fetch) -> None:
+    """One mode "Home Assistant" set by logic; the limit entity feeds valmode1."""
+    entry = await _setup(hass)
+    hass.states.async_set("input_number.limit", "7400", {"unit_of_measurement": "W"})
+    result = await _to_charging(hass, entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"control": "home_assistant"}
+    )
+    assert result["step_id"] == "charging_ha"
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"limit": "sensor.temp", "sensor_name": "Mode"}
+    )
+    assert result["errors"] == {"limit": "wrong_unit"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"limit": "input_number.limit", "sensor_name": "Car charging mode"}
+    )
+    assert result["step_id"] == "confirm"
+    summary = result["description_placeholders"]["summary"]
+    assert "Home Assistant control" in summary and "input_number.limit" in summary
+    assert "Car charging mode" in summary
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    result = await _generate(hass, result["flow_id"], backup_first=False)
+    report = result["description_placeholders"]["report"]
+    assert "Charging modes set: 1: Home Assistant" in report, report
+    assert "Wallbox HA Limit" in report and "Wallbox HA HA mode" in report
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "finish"}
+    )
+    assert result["data"]["charging"] == {
+        "control": "home_assistant", "limit": "input_number.limit", "sensor_name": "Car charging mode"
+    }
+
+
+async def test_charging_loxone_modes(hass: HomeAssistant, mock_fetch) -> None:
+    entry = await _setup(hass)
+    result = await _to_charging(hass, entry)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {"control": "loxone"})
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"mode_1": "Fast", "mode_3": "Solar", "sensor_name": "M"}
+    )
+    assert result["errors"] == {"base": "mode_gap"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"mode_1": "Fast", "mode_2": "fast", "sensor_name": "M"}
+    )
+    assert result["errors"] == {"base": "mode_duplicate"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"mode_1": "Fast", "mode_2": "Solar", "sensor_name": "Car mode"}
+    )
+    assert result["step_id"] == "confirm"
+    assert "1: Fast, 2: Solar" in result["description_placeholders"]["summary"]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    result = await _generate(hass, result["flow_id"], backup_first=False)
+    assert "Charging modes set: 1: Fast, 2: Solar" in result["description_placeholders"]["report"]

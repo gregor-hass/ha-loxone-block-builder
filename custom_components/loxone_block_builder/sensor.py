@@ -246,6 +246,9 @@ class ChargingModeSensor(CoordinatorEntity[StructureCoordinator], SensorEntity):
         self._live = coordinator.live
         self._block_name = subentry.data.get("name", subentry.title)
         self._attr_unique_id = f"{subentry.subentry_id}_charging_mode"
+        chosen = ((subentry.data.get("charging") or {}).get("sensor_name") or "").strip()
+        if chosen:
+            self._attr_name = chosen  # the name chosen in the block dialog
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
 
     async def async_added_to_hass(self) -> None:
@@ -307,8 +310,11 @@ class ChargingModeSensor(CoordinatorEntity[StructureCoordinator], SensorEntity):
         """Mode number, all mode names and the current power limit (kW)."""
         mode_id, names = self._mode()
         limit = self._live.values.get(self._states().get("limit")) if self._live else None
+        details = (((self._control() or {}).get("structure") or {}).get("details") or {})
         return {
             "mode_id": mode_id,
             "modes": {str(k): self._label(k, names) for k in sorted(names)},
             "limit_kw": limit,
+            # Which modes only the logic can select (from the app's structure file).
+            "set_by_logic": [m.get("id") for m in details.get("modes") or [] if m.get("setByLogic")],
         }

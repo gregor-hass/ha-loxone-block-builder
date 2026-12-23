@@ -6,7 +6,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.7.0-pre.8.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.0-pre.9.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive) that you apply with Loxone
@@ -75,7 +75,7 @@ starting with "vi "). The result page says which way was used.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.0-pre.8*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.0-pre.9*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -126,6 +126,24 @@ firmware 16.1), `/prog` listing, and no pending
 `sps_new` file. With a Cloud DNS address FTP is not checked (it needs the local
 address).
 
+## Charging mode (Wallbox)
+
+Step 3 of the block dialog asks who chooses the charging mode:
+
+- **Loxone control**: name up to five modes (in order); they are written into the block
+  and chosen in the Loxone app. Leave them empty to keep the block's modes. You also name
+  the Home Assistant sensor that shows the current mode.
+- **Home Assistant control**: the block gets one mode, **Home Assistant**. A virtual input
+  `<block> HA mode` (always 1) keeps its input setmode1 on, so the mode is set by logic and
+  cannot be changed in the app; `<block> Limit` feeds its power limit (valmode1, kW) from a
+  sensor, number or input number in W or kW. Both are sent while the block's sync switch
+  is on.
+
+The mode names are set for blocks built from the blueprint; a block copied from a
+hand-built one keeps that block's modes (a warning says so). The sensor's
+`set_by_logic` attribute lists the modes the app cannot choose, once the app's structure
+file knows the block (see below).
+
 ## Upload to the Miniserver
 
 After the block dialog generated the changed program, its result page offers two choices:
@@ -143,7 +161,9 @@ After the block dialog generated the changed program, its result page offers two
   5. **restart** of the Miniserver's program, which loads it (the house logic stops briefly)
   6. wait until it runs again, then check it runs exactly the uploaded program
 
-  If any of steps 1 to 3 fails, nothing is uploaded. The result page lists every step; on
+  If any of steps 1 to 3 fails, nothing is uploaded. **The Loxone app shows the new block
+  only after one save from Loxone Config**: the app reads `LoxAPP3.json`, which Loxone
+  Config writes and the Miniserver does not rebuild. The block runs before that. The result page lists every step; on
   success the block's status becomes **On the Miniserver**. To go back, open the backup's
   `.Loxone` file in Loxone Config and save it to the Miniserver.
 

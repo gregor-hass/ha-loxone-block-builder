@@ -28,7 +28,19 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
-from .blocks import BLOCK_TYPES, KINDS, BlockDefinition
+from .blocks import (
+    BLOCK_TYPES,
+    CONF_CHARGING,
+    CONTROL_HA,
+    CONTROL_LOXONE,
+    HA_LIMIT,
+    HA_MODE_NAME,
+    KINDS,
+    MAX_MODES,
+    BlockDefinition,
+    feeds,
+    mode_names,
+)
 from .const import VERSION
 from .downloads import async_add_download
 from .apply import Generated, async_apply
@@ -219,7 +231,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                 self._data[CONF_INPUTS] = {
                     i.key: user_input[i.key] for i in definition.inputs if user_input.get(i.key)
                 }
-                return await self.async_step_confirm()
+                return await self.async_step_charging()
 
         fields: dict[Any, Any] = {}
         for block_input in definition.inputs:
@@ -238,6 +250,97 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             data_schema=self.add_suggested_values_to_schema(schema, suggested),
             errors=errors,
             description_placeholders={"block": definition.label},
+        )
+
+    # ---- step 3: charging modes ---------------------------------------
+
+    async def async_step_charging(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Who controls the charging mode: Loxone (the app) or Home Assistant."""
+        current = self._data.get(CONF_CHARGING) or {}
+        if user_input is not None:
+            control = user_input["control"]
+            self._data[CONF_CHARGING] = {**current, "control": control}
+            if control == CONTROL_HA:
+                return await self.async_step_charging_ha()
+            return await self.async_step_charging_loxone()
+        schema = vol.Schema({
+            vol.Required("control", default=current.get("control", CONTROL_LOXONE)): SelectSelector(
+                SelectSelectorConfig(
+                    options=[CONTROL_LOXONE, CONTROL_HA],
+                    mode=SelectSelectorMode.LIST,
+                    translation_key="charging_control",
+                )
+            ),
+        })
+        return self.async_show_form(step_id="charging", data_schema=schema)
+
+    async def async_step_charging_loxone(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Loxone control: names of modes 1-5 and the name of the mode sensor."""
+        current = self._data.get(CONF_CHARGING) or {}
+        keys = [f"mode_{n}" for n in range(1, MAX_MODES + 1)]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            names = [(user_input.get(k) or "").strip() for k in keys]
+            while names and not names[-1]:
+                names.pop()
+            if any(not n for n in names):
+                errors["base"] = "mode_gap"
+            elif len({n.casefold() for n in names}) != len(names):
+                errors["base"] = "mode_duplicate"
+            else:
+                self._data[CONF_CHARGING] = {
+                    "control": CONTROL_LOXONE,
+                    "modes": names,
+                    "sensor_name": (user_input.get("sensor_name") or "").strip(),
+                }
+                return await self.async_step_confirm()
+        schema = vol.Schema({
+            **{vol.Optional(k): TextSelector() for k in keys},
+            vol.Required("sensor_name"): TextSelector(),
+        })
+        suggested = user_input or {
+            **{k: n for k, n in zip(keys, current.get("modes") or [])},
+            "sensor_name": current.get("sensor_name") or f"{self._data[CONF_NAME]} charging mode",
+        }
+        return self.async_show_form(
+            step_id="charging_loxone",
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            errors=errors,
+        )
+
+    async def async_step_charging_ha(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Home Assistant control: one mode set by logic, power limit from an entity."""
+        current = self._data.get(CONF_CHARGING) or {}
+        kind = KINDS[HA_LIMIT.kind]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            state = self.hass.states.get(user_input["limit"])
+            if state is None:
+                errors["limit"] = "entity_not_found"
+            elif state.attributes.get("unit_of_measurement") not in kind["units"]:
+                errors["limit"] = "wrong_unit"
+            else:
+                self._data[CONF_CHARGING] = {
+                    "control": CONTROL_HA,
+                    "limit": user_input["limit"],
+                    "sensor_name": (user_input.get("sensor_name") or "").strip(),
+                }
+                return await self.async_step_confirm()
+        schema = vol.Schema({
+            vol.Required("limit"): EntitySelector(EntitySelectorConfig(domain=kind["domains"])),
+            vol.Required("sensor_name"): TextSelector(),
+        })
+        suggested = user_input or {
+            "limit": current.get("limit"),
+            "sensor_name": current.get("sensor_name") or f"{self._data[CONF_NAME]} charging mode",
+        }
+        return self.async_show_form(
+            step_id="charging_ha",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {k: v for k, v in suggested.items() if v}
+            ),
+            errors=errors,
+            description_placeholders={"mode": HA_MODE_NAME},
         )
 
     # ---- step 3: confirm ----------------------------------------------
@@ -368,8 +471,17 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             "🔒 Nothing was written to the Miniserver and it was not restarted."
             if not written else ""
         )
+        app_note = (
+            "⚠️ **The Loxone app does not show the new block yet.** The app (and Home "
+            "Assistant's structure sensors) read a separate structure file, LoxAPP3.json, "
+            "which only Loxone Config writes when it saves; the Miniserver does not rebuild "
+            "it. The block already runs. To show it in the app: open the project in Loxone "
+            "Config (load it from the Miniserver) and save it to the Miniserver once."
+            if ok else ""
+        )
         self._applied_report = "\n\n".join(
-            [head, "**What was done:**", *lines, *([tail] if tail else []),
+            [head, "**What was done:**", *lines, *([app_note] if app_note else []),
+             *([tail] if tail else []),
              "Press **Submit** to save the block in Home Assistant."]
         )
         return self.async_show_progress_done(next_step_id="applied")
@@ -466,10 +578,10 @@ class BlockSubentryFlow(ConfigSubentryFlow):
                 room_uuid=room.get("uuid"),
                 cat_uuid=cat.get("uuid"),
                 value_inputs=[
-                    ValueInput(i.connector, i.loxone, analog=i.kind != "binary")
-                    for i in definition.inputs
-                    if (self._data.get(CONF_INPUTS) or {}).get(i.key)
+                    ValueInput(i.connector, i.loxone, analog=i.kind not in ("binary", "constant"))
+                    for i, _ in feeds(definition, self._data)
                 ],
+                modes=mode_names(self._data),
             )
         )
         if result.added:
@@ -553,4 +665,21 @@ def summary(hass, data: dict[str, Any]) -> str:
                 else f", {source_unit} → {kind['target_unit']}"
             )
         lines.append(f"- {block_input.loxone} ({block_input.label}): `{entity_id}`{unit}")
+    charging = data.get(CONF_CHARGING) or {}
+    if charging.get("control") == CONTROL_HA:
+        lines += [
+            "",
+            f"**Charging mode: Home Assistant control.** One mode, \"{HA_MODE_NAME}\", kept on "
+            "by logic (input setmode1), so the app cannot choose another one.",
+            f"- Power limit (valmode1, kW): `{charging.get('limit')}`",
+        ]
+    elif charging.get("control") == CONTROL_LOXONE:
+        names = charging.get("modes") or []
+        lines += [
+            "",
+            "**Charging mode: Loxone control** (chosen in the Loxone app).",
+            "- Modes: " + (", ".join(f"{i}: {n}" for i, n in enumerate(names, 1)) or "kept as built"),
+        ]
+    if charging.get("sensor_name"):
+        lines.append(f"- Home Assistant sensor for the current mode: **{charging['sensor_name']}**")
     return "\n".join(lines)

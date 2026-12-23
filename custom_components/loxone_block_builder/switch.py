@@ -32,7 +32,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from . import LoxoneBlockBuilderConfigEntry
-from .block_flow import CONF_BLOCK_TYPE, CONF_INPUTS, CONF_NAME
+from .block_flow import CONF_BLOCK_TYPE, CONF_NAME
 from .blocks import BLOCK_TYPES
 from .const import DOMAIN
 from .miniserver import CannotConnect, InvalidAuth, send_value
@@ -66,7 +66,7 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         self._entry = entry
         data = subentry.data
         definition = BLOCK_TYPES[data[CONF_BLOCK_TYPE]]
-        self._sync = BlockSync.from_data(data.get(CONF_NAME, subentry.title), definition, data.get(CONF_INPUTS) or {})
+        self._sync = BlockSync.from_data(data.get(CONF_NAME, subentry.title), definition, dict(data))
         self._attr_unique_id = f"{subentry.subentry_id}_sync"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
         self._attr_is_on = False
@@ -106,7 +106,7 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         self._stop()
         await self._resolve()
         self._unsubs.append(async_track_state_change_event(
-            self.hass, [i.entity_id for i in self._sync.inputs], self._on_change
+            self.hass, [i.entity_id for i in self._sync.inputs if i.entity_id], self._on_change
         ))
         self._unsubs.append(async_track_time_interval(
             self.hass, self._resend, timedelta(minutes=RESEND_MINUTES)
@@ -164,7 +164,7 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
         """Send one value if it is usable (and changed, unless forced)."""
         if not self._attr_is_on or item.uuid is None:
             return
-        value = convert(item.kind, self.hass.states.get(item.entity_id))
+        value = convert(item.kind, self.hass.states.get(item.entity_id) if item.entity_id else None)
         if value is None or (not force and value == item.last_sent):
             return
         data = self._entry.data

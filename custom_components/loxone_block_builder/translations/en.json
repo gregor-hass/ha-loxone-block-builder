@@ -103,7 +103,7 @@
       "step": {
         "block": {
           "title": "Add Loxone block",
-          "description": "**Step 1 of 5: type and place.** Choose the block type, its name and where it appears in the Loxone app.\n\nNothing is written to the Miniserver until the separate page \"Upload and restart the Miniserver now\", which you can choose at the end and must confirm. Otherwise you get the changed program as a download, and the block is saved here as a draft.\n\n_Loxone Block Builder {version}_",
+          "description": "**Step 1 of 6: type and place.** Choose the block type, its name and where it appears in the Loxone app.\n\nNothing is written to the Miniserver until the separate page \"Upload and restart the Miniserver now\", which you can choose at the end and must confirm. Otherwise you get the changed program as a download, and the block is saved here as a draft.\n\n_Loxone Block Builder {version}_",
           "data": {
             "block_type": "Block type",
             "name": "Block name",
@@ -119,7 +119,7 @@
         },
         "inputs": {
           "title": "{block} inputs",
-          "description": "**Step 2 of 5: inputs.** Pick the Home Assistant entity that feeds each input of the {block} block. Values are converted to the units Loxone expects. Inputs marked optional can stay empty.\n\n_Loxone Block Builder {version}_",
+          "description": "**Step 2 of 6: inputs.** Pick the Home Assistant entity that feeds each input of the {block} block. Values are converted to the units Loxone expects. Inputs marked optional can stay empty.\n\n_Loxone Block Builder {version}_",
           "data": {
             "vc": "Vehicle connected (Vc)",
             "cac": "Charging active (Cac)",
@@ -137,11 +137,11 @@
         },
         "confirm": {
           "title": "Check the draft",
-          "description": "**Step 3 of 5: check.** This is what will be added:\n\n{summary}\n\n**Next:** you choose whether to back up the current program. Then the program is read from the Miniserver, the block is added to a copy and the copy is checked. Nothing is sent to the Miniserver on these pages; uploading is a separate page after the result, which you must confirm.\n\n_Loxone Block Builder {version}_"
+          "description": "**Step 4 of 6: check.** This is what will be added:\n\n{summary}\n\n**Next:** you choose whether to back up the current program. Then the program is read from the Miniserver, the block is added to a copy and the copy is checked. Nothing is sent to the Miniserver on these pages; uploading is a separate page after the result, which you must confirm.\n\n_Loxone Block Builder {version}_"
         },
         "backup": {
           "title": "Back up the current program?",
-          "description": "**Step 4 of 5: backup.** When you press Submit, the current program is read from the Miniserver (read-only). With backup on, it is first saved in /config/loxone_block_builder/backups/ as the original file and as a .Loxone project you can open in Loxone Config, and both are read back to check them.\n\nThen the block is added to a copy of the program and the copy is checked. This can take up to a minute. Nothing is sent to the Miniserver on this page; uploading is a separate, explicit page after the result.\n\n_Loxone Block Builder {version}_",
+          "description": "**Step 5 of 6: backup.** When you press Submit, the current program is read from the Miniserver (read-only). With backup on, it is first saved in /config/loxone_block_builder/backups/ as the original file and as a .Loxone project you can open in Loxone Config, and both are read back to check them.\n\nThen the block is added to a copy of the program and the copy is checked. This can take up to a minute. Nothing is sent to the Miniserver on this page; uploading is a separate, explicit page after the result.\n\n_Loxone Block Builder {version}_",
           "data": {
             "backup_first": "Back up the current program first"
           },
@@ -150,7 +150,7 @@
           }
         },
         "result": {
-          "title": "Step 5 of 5: result",
+          "title": "Step 6 of 6: result",
           "description": "{report}\n\n_Loxone Block Builder {version}_",
           "menu_options": {
             "finish": "Finish: save the block in Home Assistant only (nothing is uploaded)",
@@ -159,7 +159,7 @@
         },
         "edit": {
           "title": "Edit Loxone block",
-          "description": "**Step 1 of 5: type and place.** Change the name or where the block appears in the Loxone app.\n\nNothing is written to the Miniserver until the separate, confirmed page \"Upload and restart the Miniserver now\" at the end. Your changes are saved to the draft only when you press Finish on the last page.\n\n_Loxone Block Builder {version}_",
+          "description": "**Step 1 of 6: type and place.** Change the name or where the block appears in the Loxone app.\n\nNothing is written to the Miniserver until the separate, confirmed page \"Upload and restart the Miniserver now\" at the end. Your changes are saved to the draft only when you press Finish on the last page.\n\n_Loxone Block Builder {version}_",
           "data": {
             "block_type": "Block type",
             "name": "Block name",
@@ -178,7 +178,7 @@
         },
         "apply": {
           "title": "⚠️ Upload and restart the Miniserver now",
-          "description": "**This is the step that really changes your Miniserver.** When you tick the box and press Submit, Home Assistant will:\n\n1. check again: local address, Miniserver running, FTPS login, nothing pending (read-only)\n2. check that the Miniserver still runs `{program}`, the program the change was made from (read-only)\n3. back up that program to /config/loxone_block_builder/backups/ and read the backup back\n4. **upload** the changed program with **{block}** over FTPS as /prog/sps_new.zip, read back and compared\n5. **restart** the Miniserver's program, which loads the new program. For a moment the house logic stops and starts again.\n6. wait until it runs again and check that it runs exactly the uploaded program\n\nIf a check in steps 1 to 3 fails, nothing is uploaded. Without the box ticked, nothing happens; close the dialog to cancel.\n\n_Loxone Block Builder {version}_",
+          "description": "**This is the step that really changes your Miniserver.** When you tick the box and press Submit, Home Assistant will:\n\n1. check again: local address, Miniserver running, FTPS login, nothing pending (read-only)\n2. check that the Miniserver still runs `{program}`, the program the change was made from (read-only)\n3. back up that program to /config/loxone_block_builder/backups/ and read the backup back\n4. **upload** the changed program with **{block}** over FTPS as /prog/sps_new.zip, read back and compared\n5. **restart** the Miniserver's program, which loads the new program. For a moment the house logic stops and starts again.\n6. wait until it runs again and check that it runs exactly the uploaded program\n\nThe Loxone app shows the new block only after one save from Loxone Config: the app's structure file is written by Loxone Config, not by the Miniserver.\n\nIf a check in steps 1 to 3 fails, nothing is uploaded. Without the box ticked, nothing happens; close the dialog to cancel.\n\n_Loxone Block Builder {version}_",
           "data": {
             "upload_and_restart": "Yes, upload this program to the Miniserver and restart it now"
           }
@@ -189,6 +189,36 @@
         "applied": {
           "title": "Upload result",
           "description": "{report}\n\n_Loxone Block Builder {version}_"
+        },
+        "charging": {
+          "title": "Step 3 of 6: charging mode",
+          "description": "Who chooses the Wallbox's charging mode?\n\n- **Loxone control**: you choose the mode in the Loxone app. You name up to five modes on the next page, and Home Assistant gets a sensor with the current mode.\n- **Home Assistant control**: the block gets one mode, \"Home Assistant\", which the logic keeps on, so it cannot be changed in the app. Its power limit comes from a Home Assistant entity.\n\n_Loxone Block Builder {version}_",
+          "data": {
+            "control": "Charging mode control"
+          }
+        },
+        "charging_loxone": {
+          "title": "Step 3 of 6: Loxone control",
+          "description": "Name the modes you can choose in the Loxone app (modes 1 to 5, in order, no gaps). Leave all empty to keep the block's modes as they are. The block also keeps its manual mode.\n\nThe sensor shows the mode currently chosen in the app.\n\n_Loxone Block Builder {version}_",
+          "data": {
+            "mode_1": "Mode 1",
+            "mode_2": "Mode 2",
+            "mode_3": "Mode 3",
+            "mode_4": "Mode 4",
+            "mode_5": "Mode 5",
+            "sensor_name": "Name of the charging mode sensor"
+          }
+        },
+        "charging_ha": {
+          "title": "Step 3 of 6: Home Assistant control",
+          "description": "The block gets one mode, \"{mode}\". Its input setmode1 is kept on by a virtual input the sync sends 1 to, so the mode is set by logic and cannot be changed in the app. Its power limit (input valmode1, in kW) comes from the entity below, through a second virtual input. Both are sent while the block's **Sync values to Loxone** switch is on.\n\n_Loxone Block Builder {version}_",
+          "data": {
+            "limit": "Power limit (W or kW)",
+            "sensor_name": "Name of the charging mode sensor"
+          },
+          "data_description": {
+            "limit": "A sensor, number or input number in W or kW."
+          }
         }
       },
       "error": {
@@ -196,7 +226,9 @@
         "name_exists": "A block with this name already exists.",
         "entity_not_found": "This entity does not exist.",
         "wrong_unit": "This entity has a unit the block cannot use.",
-        "not_confirmed": "Tick the box to upload and restart. To cancel, close the dialog: nothing is uploaded."
+        "not_confirmed": "Tick the box to upload and restart. To cancel, close the dialog: nothing is uploaded.",
+        "mode_gap": "Fill the modes in order without gaps (mode 1, then mode 2, ...).",
+        "mode_duplicate": "Each mode needs a different name."
       },
       "abort": {
         "not_loaded": "The Miniserver is not connected, so its rooms and categories can't be read. Check the Loxone Block Builder entry (it may need a new login), then try again.",
@@ -205,6 +237,14 @@
       "progress": {
         "generate": "Reading the program from the Miniserver, saving the backup if you chose it, adding the block to a copy and checking the copy. This can take up to a minute. Nothing is sent to the Miniserver on this page.\n\n_Loxone Block Builder {version}_",
         "apply": "Checking, backing up, uploading the program over FTPS and restarting the Miniserver, then checking that it runs the new program. This can take a few minutes. Do not restart Home Assistant meanwhile.\n\n_Loxone Block Builder {version}_"
+      }
+    }
+  },
+  "selector": {
+    "charging_control": {
+      "options": {
+        "loxone": "Loxone control (chosen in the Loxone app)",
+        "home_assistant": "Home Assistant control (one fixed mode, limit from an entity)"
       }
     }
   }

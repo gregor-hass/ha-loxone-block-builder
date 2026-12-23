@@ -211,3 +211,18 @@ file (as lox does: loading renames `sps_new.zip`) → download and compare the p
 with the uploaded package. A failure before the upload writes nothing. One upload per
 generation. Upload needs a ZIP base; a plain LoxCC base gives only the download.
 
+## Charging mode (0.7.0-pre.9)
+
+Stored as `charging` in the block subentry: `{control: loxone, modes: [...], sensor_name}`
+or `{control: home_assistant, limit: entity, sensor_name}`. `blocks.feeds()` lists every
+fed input; Home Assistant control adds `Limit` (valmode1, kind power_limit) and `HA mode`
+(setmode1, kind constant: the sync always sends 1). `generator.set_modes()` names the
+blueprint's Mode slots 1-5 (Ix="99" is the manual mode, kept). Assumption to verify on
+the Miniserver: a mode whose setmode input is driven by logic is reported with
+`setByLogic: true` in LoxAPP3 (shown as the sensor's `set_by_logic`).
+
+LoxAPP3.json: the Miniserver serves it from the program package as it is and does not
+rebuild it (the lox tool documents this; smartmacherei only stamps `lastModified`, its
+objects are not app controls). After an upload the app shows a new block only after a
+save from Loxone Config. Writing the Wallbox2 entry ourselves is a possible next step.
+

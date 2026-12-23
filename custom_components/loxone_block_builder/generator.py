@@ -162,6 +162,7 @@ def add_block(
     room_uuid: str | None,
     cat_uuid: str | None,
     value_inputs: list[ValueInput] | None = None,
+    modes: list[str] | None = None,
 ) -> tuple[bytes, GenerateResult]:
     """Return new program XML with a copy of the template block added.
 
@@ -177,7 +178,13 @@ def add_block(
             return _add_from_blueprint(
                 xml, root, blueprint, control_type=control_type, template_uuid=template_uuid,
                 name=name, room_uuid=room_uuid, cat_uuid=cat_uuid, value_inputs=value_inputs,
+                modes=modes,
             )
+    if modes is not None:
+        result.warnings.append(
+            "The charging modes were not set: the block is a copy of your hand-built block "
+            "and keeps its modes. Set them in Loxone Config."
+        )
     # The block the Loxone app shows has the same ID in the program; use it if present.
     by_id = [c for c in root.iter("C") if template_uuid and c.get("U") == template_uuid]
     templates = by_id or [c for c in root.iter("C") if c.get("Type") == control_type]
@@ -476,6 +483,21 @@ def _choose_page(root: ET.Element, room_uuid: str | None, template_uuid: str | N
 BLUEPRINT_X = 4032  # left edge of a new block; leaves room for its input references
 
 
+def set_modes(block: ET.Element, names: list[str], result: GenerateResult) -> None:
+    """Name the block's modes 1 to 5 (the Mode elements in order); the rest get no name.
+
+    Mode 99 (the block's manual mode, marked Ix="99") is left as it is.
+    """
+    container = block.find("Modes")
+    slots = [m for m in container.iter("Mode") if m.get("Ix") != "99"] if container is not None else []
+    if len(slots) < len(names):
+        raise ProgramError(f"The block has {len(slots)} modes; {len(names)} names were given")
+    for slot, name in zip(slots, [*names, *[""] * (len(slots) - len(names))]):
+        slot.set("N", name)
+    shown = ", ".join(f"{i}: {n}" for i, n in enumerate(names, 1))
+    result.warnings.append(f"Charging modes set: {shown}.")
+
+
 def _add_from_blueprint(
     xml: bytes,
     root: ET.Element,
@@ -487,6 +509,7 @@ def _add_from_blueprint(
     room_uuid: str | None,
     cat_uuid: str | None,
     value_inputs: list[ValueInput],
+    modes: list[str] | None = None,
 ) -> tuple[bytes, GenerateResult]:
     """Add a block built from its blueprint, fed by new virtual inputs."""
     result = GenerateResult()
@@ -495,6 +518,8 @@ def _add_from_blueprint(
     page, where = _choose_page(root, room_uuid, template_uuid, control_type)
     _fresh_ids(block)
     block.set("Title", name)
+    if modes is not None:
+        set_modes(block, modes, result)
     io = block.find("IoData")
     if io is None:
         io = ET.SubElement(block, "IoData", Visu="true")
@@ -604,6 +629,7 @@ def generate(
     room_uuid: str | None,
     cat_uuid: str | None,
     value_inputs: list[ValueInput] | None = None,
+    modes: list[str] | None = None,
 ) -> GenerateResult:
     """Full offline run: check original, add block, verify, repack, re-check."""
     original_check, xml = check_archive("original", raw)
@@ -614,7 +640,7 @@ def generate(
         new_xml, result = add_block(
             xml, control_type=control_type, template_uuid=template_uuid, template_room=template_room,
             template_cat=template_cat, name=name, room_uuid=room_uuid, cat_uuid=cat_uuid,
-            value_inputs=value_inputs,
+            value_inputs=value_inputs, modes=modes,
         )
     except ProgramError as err:
         return GenerateResult(problems=[str(err)])

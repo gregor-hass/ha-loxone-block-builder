@@ -22,7 +22,7 @@ from typing import Any
 from homeassistant.const import STATE_ON
 from homeassistant.core import State
 
-from .blocks import KINDS, BlockDefinition
+from .blocks import KINDS, BlockDefinition, feeds
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +36,8 @@ def vi_title(block_name: str, suffix: str) -> str:
 
 def convert(kind: str, state: State | None) -> float | None:
     """The value Loxone expects, or None when the state has no usable value."""
+    if kind == "constant":
+        return 1.0
     if state is None:
         return None
     if kind == "binary":
@@ -101,15 +103,14 @@ class BlockSync:
     inputs: list[InputSync] = field(default_factory=list)
 
     @classmethod
-    def from_data(cls, block_name: str, definition: BlockDefinition, mapped: dict[str, str]) -> BlockSync:
+    def from_data(cls, block_name: str, definition: BlockDefinition, data: dict) -> BlockSync:
+        """From the block's stored data (inputs and charging settings)."""
         sync = cls(block_name)
-        for block_input in definition.inputs:
-            entity_id = mapped.get(block_input.key)
-            if entity_id:
-                sync.inputs.append(InputSync(
-                    block_input.key, entity_id, block_input.kind,
-                    vi_title(block_name, block_input.loxone),
-                ))
+        for block_input, entity_id in feeds(definition, data):
+            sync.inputs.append(InputSync(
+                block_input.key, entity_id, block_input.kind,
+                vi_title(block_name, block_input.loxone),
+            ))
         return sync
 
     def resolve(self, xml: bytes) -> list[str]:

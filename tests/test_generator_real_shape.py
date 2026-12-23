@@ -327,3 +327,15 @@ def test_blueprint_picks_the_page_named_like_the_room() -> None:
     _, out = check_archive("sps_new.zip", result.archive)
     garage = next(c for c in ET.fromstring(out).iter("C") if c.get("Title") == "Garage" and c.get("Type") == "Page")
     assert any(c.get("Title") == "Wallbox HA" for c in garage)
+
+
+def test_set_modes_names_slots_and_keeps_manual_mode() -> None:
+    from custom_components.loxone_block_builder import blueprints
+    from custom_components.loxone_block_builder.generator import GenerateResult, set_modes
+
+    block = blueprints.block("Wallbox")
+    result = GenerateResult()
+    set_modes(block, ["Home Assistant"], result)
+    modes = block.find("Modes").findall("Mode")
+    assert [m.get("N") for m in modes] == ["Home Assistant", "", "", "", "", "Fixer Sollwert"]
+    assert modes[-1].get("Ix") == "99"

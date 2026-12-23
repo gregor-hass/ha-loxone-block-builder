@@ -56,7 +56,7 @@ def test_find_virtual_inputs() -> None:
 
 def test_block_sync_resolve() -> None:
     sync = BlockSync.from_data(
-        "Wallbox HA", WALLBOX, {"vc": "binary_sensor.car", "cp": "sensor.p", "mr": "sensor.e"}
+        "Wallbox HA", WALLBOX, {"inputs": {"vc": "binary_sensor.car", "cp": "sensor.p", "mr": "sensor.e"}}
     )
     problems = sync.resolve(_program())
     assert [i.title for i in sync.inputs] == ["Wallbox HA Vc", "Wallbox HA Cp", "Wallbox HA Mr"]
@@ -112,3 +112,17 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
         await hass.async_block_till_done()
         assert len(sent) == 3  # nothing after turning off
     await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_home_assistant_charging_feeds_limit_and_mode() -> None:
+    data = {
+        "inputs": {"vc": "binary_sensor.car"},
+        "charging": {"control": "home_assistant", "limit": "number.limit"},
+    }
+    sync = BlockSync.from_data("Wallbox HA", WALLBOX, data)
+    assert [(i.title, i.entity_id, i.kind) for i in sync.inputs] == [
+        ("Wallbox HA Vc", "binary_sensor.car", "binary"),
+        ("Wallbox HA Limit", "number.limit", "power_limit"),
+        ("Wallbox HA HA mode", "", "constant"),
+    ]
+    assert convert("constant", None) == 1.0
