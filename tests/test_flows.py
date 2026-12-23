@@ -496,3 +496,29 @@ async def test_preflight_reports_an_unreachable_miniserver(hass: HomeAssistant, 
         result = await async_preflight(hass, {**LOGIN, "host": "https://dns.loxonecloud.com/X"})
     assert not result.ready
     assert ("Miniserver reachable", "fail") in [(c.label, c.status) for c in result.checks]
+
+
+async def test_charging_home_assistant_control_with_own_entity(hass: HomeAssistant, mock_fetch) -> None:
+    """A chosen limit entity is used instead; then no Charging limit number is made."""
+    entry = await _setup(hass)
+    hass.states.async_set("input_number.limit", "7400", {"unit_of_measurement": "W"})
+    result = await _to_charging(hass, entry)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"control": "home_assistant"}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"limit": "sensor.temp", "sensor_name": "Mode"}
+    )
+    assert result["errors"] == {"limit": "wrong_unit"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"limit": "input_number.limit", "sensor_name": "Mode"}
+    )
+    assert "`input_number.limit`" in result["description_placeholders"]["summary"]
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    result = await _generate(hass, result["flow_id"], backup_first=False, program=_fake_program(FULL))
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"next_step_id": "finish"}
+    )
+    assert result["data"]["charging"]["limit"] == "input_number.limit"
+    await hass.async_block_till_done()
+    assert hass.states.async_all("number") == []

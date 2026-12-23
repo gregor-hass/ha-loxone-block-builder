@@ -115,14 +115,21 @@ def feeds(
 ) -> list[tuple[BlockInput, str]]:
     """Every block input fed from Home Assistant: (input, entity id).
 
-    The entity id is "" for a constant, and for the limit until its number entity is
-    known (limit_entity, looked up by the sync).
+    The entity id is "" for a constant. The limit is the chosen entity, else the block's
+    own Charging limit number (limit_entity, looked up by the sync; "" until known).
     """
     mapped = data.get("inputs") or {}
     result = [(i, mapped[i.key]) for i in definition.inputs if mapped.get(i.key)]
-    if charging_of(data).get("control") == CONTROL_HA:
-        result += [(HA_LIMIT, limit_entity), (HA_SELECT, "")]
+    charging = charging_of(data)
+    if charging.get("control") == CONTROL_HA:
+        result += [(HA_LIMIT, charging.get("limit") or limit_entity), (HA_SELECT, "")]
     return result
+
+
+def own_limit(data: dict) -> bool:
+    """True if the block gets its own Charging limit number (no entity was chosen)."""
+    charging = charging_of(data)
+    return charging.get("control") == CONTROL_HA and not charging.get("limit")
 
 
 def mode_names(data: dict) -> list[str] | None:

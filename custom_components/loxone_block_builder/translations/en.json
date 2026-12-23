@@ -179,7 +179,7 @@
         },
         "charging": {
           "title": "Step 3 of 6: charging mode",
-          "description": "Who chooses the Wallbox's charging mode?\n\n- **Loxone control**: you choose the mode in the Loxone app. You name up to five modes on the next page, and Home Assistant gets a sensor with the current mode.\n- **Home Assistant control**: the block gets one mode, \"Home Assistant\", which the logic keeps on, so it cannot be changed in the app. Its power limit is a Charging limit number on the block's device in Home Assistant (11 kW until you change it).\n\n_Loxone Block Builder {version}_",
+          "description": "Who chooses the Wallbox's charging mode?\n\n- **Loxone control**: you choose the mode in the Loxone app. You name up to five modes on the next page, and Home Assistant gets a sensor with the current mode.\n- **Home Assistant control**: the block gets one mode, \"Home Assistant\", which the logic keeps on, so it cannot be changed in the app. Its power limit comes from an entity you choose, or from the block's own Charging limit number (11 kW until you change it).\n\n_Loxone Block Builder {version}_",
           "data": {
             "control": "Charging mode control"
           }
@@ -198,9 +198,13 @@
         },
         "charging_ha": {
           "title": "Step 3 of 6: Home Assistant control",
-          "description": "The block gets one mode, \"{mode}\". Its input setmode1 is kept on by a virtual input the sync sends 1 to, so the mode is set by logic and cannot be changed in the app.\n\nIts power limit (input valmode1) is a **Charging limit** number on this block's device in Home Assistant, in kW, {limit} kW until you change it. The sync sends it through a second virtual input while the block's **Sync values to Loxone** switch is on.\n\n_Loxone Block Builder {version}_",
+          "description": "The block gets one mode, \"{mode}\". Its input setmode1 is kept on by a virtual input the sync sends 1 to, so the mode is set by logic and cannot be changed in the app.\n\nIts power limit (input valmode1, kW) comes from the entity you choose below. Leave it empty to get a **Charging limit** number on this block's device in Home Assistant instead, {limit} kW until you change it. The sync sends the limit through a second virtual input while the block's **Sync values to Loxone** switch is on.\n\n_Loxone Block Builder {version}_",
           "data": {
+            "limit": "Power limit entity (optional)",
             "sensor_name": "Name of the charging mode sensor"
+          },
+          "data_description": {
+            "limit": "A sensor, number or input number in W or kW. Empty: the block gets its own Charging limit number (11 kW)."
           }
         }
       },

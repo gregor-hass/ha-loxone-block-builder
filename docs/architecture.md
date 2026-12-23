@@ -245,3 +245,4 @@ it up by unique ID (`<subentry>_charging_limit`) and sends it to `<block> Limit`
 devices are created in `async_setup_entry` before the platforms, so every block entity
 ID carries the block name.
 
+Since 0.7.1-pre.3 the limit entity is optional: `charging.limit` (a chosen entity) wins; without it the block gets the Charging limit number (`blocks.own_limit`).

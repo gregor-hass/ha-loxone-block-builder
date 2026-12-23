@@ -34,6 +34,7 @@ from .blocks import (
     CONTROL_HA,
     CONTROL_LOXONE,
     DEFAULT_LIMIT_KW,
+    HA_LIMIT,
     HA_MODE_NAME,
     KINDS,
     MAX_MODES,
@@ -286,21 +287,38 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         )
 
     async def async_step_charging_ha(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
-        """Home Assistant control: one mode set by logic; the limit is this device's number."""
+        """Home Assistant control: one mode set by logic; the limit from an entity or own number."""
         current = self._data.get(CONF_CHARGING) or {}
+        kind = KINDS[HA_LIMIT.kind]
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._data[CONF_CHARGING] = {
-                "control": CONTROL_HA,
-                "sensor_name": (user_input.get("sensor_name") or "").strip(),
-            }
-            return await self.async_step_confirm()
-        schema = vol.Schema({vol.Required("sensor_name"): TextSelector()})
-        suggested = {
+            limit = user_input.get("limit")
+            state = self.hass.states.get(limit) if limit else None
+            if limit and state is None:
+                errors["limit"] = "entity_not_found"
+            elif limit and state.attributes.get("unit_of_measurement") not in kind["units"]:
+                errors["limit"] = "wrong_unit"
+            else:
+                self._data[CONF_CHARGING] = {
+                    "control": CONTROL_HA,
+                    **({"limit": limit} if limit else {}),
+                    "sensor_name": (user_input.get("sensor_name") or "").strip(),
+                }
+                return await self.async_step_confirm()
+        schema = vol.Schema({
+            vol.Optional("limit"): EntitySelector(EntitySelectorConfig(domain=kind["domains"])),
+            vol.Required("sensor_name"): TextSelector(),
+        })
+        suggested = user_input or {
+            "limit": current.get("limit"),
             "sensor_name": current.get("sensor_name") or f"{self._data[CONF_NAME]} charging mode",
         }
         return self.async_show_form(
             step_id="charging_ha",
-            data_schema=self.add_suggested_values_to_schema(schema, suggested),
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {k: v for k, v in suggested.items() if v}
+            ),
+            errors=errors,
             description_placeholders={"mode": HA_MODE_NAME, "limit": f"{DEFAULT_LIMIT_KW:g}"},
         )
 
@@ -628,8 +646,12 @@ def summary(hass, data: dict[str, Any]) -> str:
             "",
             f"**Charging mode: Home Assistant control.** One mode, \"{HA_MODE_NAME}\", kept on "
             "by logic (input setmode1), so the app cannot choose another one.",
-            f"- Power limit (valmode1): the **Charging limit** number on this block's device "
-            f"in Home Assistant (kW, {DEFAULT_LIMIT_KW:g} kW until you change it)",
+            (
+                f"- Power limit (valmode1, kW): `{charging['limit']}`"
+                if charging.get("limit") else
+                f"- Power limit (valmode1): the **Charging limit** number on this block's device "
+                f"in Home Assistant (kW, {DEFAULT_LIMIT_KW:g} kW until you change it)"
+            ),
         ]
     elif charging.get("control") == CONTROL_LOXONE:
         names = charging.get("modes") or []

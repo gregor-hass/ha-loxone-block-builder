@@ -7,7 +7,7 @@ Config, and a Home Assistant dialog links it to Home Assistant entities through 
 inputs, sets its charging modes and, after your explicit confirmation, uploads the
 change to the Miniserver.
 
-**Status: 0.7.1-pre.2.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.1-pre.3.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Link a Loxone block** dialog makes the changed Loxone program (also as a **download**: a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). Each block has a **Sync values to Loxone** switch (off by default) that sends the
@@ -74,7 +74,7 @@ missing; when nothing changes, there is nothing to upload.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.7.1-pre.2*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.1-pre.3*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -134,9 +134,10 @@ Step 3 of the block dialog asks who chooses the charging mode:
   the Home Assistant sensor that shows the current mode.
 - **Home Assistant control**: the block gets one mode, **Home Assistant**. A virtual input
   `<block> HA mode` (always 1) keeps its input setmode1 on, so the mode is set by logic and
-  cannot be changed in the app. Its power limit (valmode1) is the **Charging limit**
-  number on the block's device in Home Assistant (kW, **11 kW** until you change it; kept
-  across restarts), sent through `<block> Limit`. Both are sent while the block's sync
+  cannot be changed in the app. Its power limit (valmode1) comes from an entity you
+  choose (sensor, number or input number in W or kW), or, if you leave that empty, from a
+  **Charging limit** number on the block's device in Home Assistant (kW, **11 kW** until
+  you change it; kept across restarts). It is sent through `<block> Limit`. Both are sent while the block's sync
   switch is on; a changed limit is sent at once.
 
 The mode names are written into the block (Home Assistant control replaces modes 1-5

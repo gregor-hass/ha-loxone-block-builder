@@ -1,4 +1,5 @@
-"""Per block with Home Assistant charging control: the "Charging limit" number (kW).
+"""Per block with Home Assistant charging control and no chosen limit entity: the
+"Charging limit" number (kW).
 
 The value lives in Home Assistant (restored after a restart, 11 kW until changed). The
 block's sync switch sends it to the block's "<block> Limit" virtual input, which feeds
@@ -15,7 +16,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import LoxoneBlockBuilderConfigEntry
-from .blocks import CONTROL_HA, DEFAULT_LIMIT_KW, charging_of
+from .blocks import DEFAULT_LIMIT_KW, own_limit
 from .const import DOMAIN
 
 
@@ -29,9 +30,9 @@ async def async_setup_entry(
     entry: LoxoneBlockBuilderConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """One limit per block that Home Assistant controls."""
+    """A limit for each Home Assistant-controlled block without a chosen limit entity."""
     for subentry_id, subentry in entry.subentries.items():
-        if subentry.subentry_type == "block" and charging_of(subentry.data).get("control") == CONTROL_HA:
+        if subentry.subentry_type == "block" and own_limit(subentry.data):
             async_add_entities([ChargingLimit(subentry)], config_subentry_id=subentry_id)
 
 

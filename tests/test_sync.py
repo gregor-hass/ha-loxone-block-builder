@@ -118,6 +118,12 @@ async def test_switch(hass: HomeAssistant, mock_fetch) -> None:
     await hass.config_entries.async_unload(entry.entry_id)
 
 
+def test_a_chosen_limit_entity_wins() -> None:
+    data = {"charging": {"control": "home_assistant", "limit": "input_number.l"}}
+    sync = BlockSync.from_data("Wallbox", WALLBOX, data, "number.own")
+    assert [i.entity_id for i in sync.inputs] == ["input_number.l", ""]
+
+
 def test_home_assistant_charging_feeds_limit_and_mode() -> None:
     data = {
         "inputs": {"vc": "binary_sensor.car"},
