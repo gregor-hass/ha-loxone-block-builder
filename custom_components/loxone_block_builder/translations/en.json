@@ -25,7 +25,7 @@
       },
       "reconfigure": {
         "title": "Change Miniserver connection",
-        "description": "Change the address, port, login or SSL setting. Your blocks are kept. Leave the password empty to keep the stored one. For uploads use a local address: the IP (e.g. 192.168.1.10, port 80), or Loxone's local HTTPS name https://192-168-1-10.SERIAL.dyndns.loxonecloud.com (port 443, valid certificate). Not the Cloud DNS address dns.loxonecloud.com.",
+        "description": "Change the address, port, login or SSL setting. Your blocks are kept. Leave the password empty to keep the stored one. For uploads use a local address: the IP (e.g. 192.168.1.10, port 80), or Loxone's local HTTPS name {local_https} (port 443, valid certificate). Not the Cloud DNS address {cloud_dns}.",
         "data": {
           "host": "Host (IP, hostname or Cloud DNS address)",
           "port": "Port",

@@ -144,6 +144,10 @@ class LoxoneBlockBuilderConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(schema, user_input or current),
             errors=errors,
+            description_placeholders={
+                "local_https": "https://192-168-1-10.SERIAL.dyndns.loxonecloud.com",
+                "cloud_dns": "dns.loxonecloud.com",
+            },
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
