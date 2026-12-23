@@ -24,7 +24,10 @@ from .deploy import SPS_STATES, STATE_RUNNING
 from .program import ProgramError, newest_archive
 
 FTP_PORT = 21
-CLOUD_SUFFIXES = ("loxonecloud.com",)
+# Loxone's Cloud DNS redirect service (dns.loxonecloud.com/<serial>) goes through the
+# internet. Names like <ip-with-dashes>.<serial>.dyndns.loxonecloud.com are different:
+# they resolve to the local IP (for a valid HTTPS certificate), so they are looked up.
+CLOUD_HOSTS = ("dns.loxonecloud.com",)
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 
@@ -67,7 +70,7 @@ def address_check(host: str, resolve=socket.getaddrinfo) -> Check:
     name = host_name(host)
     if not name:
         return Check(label, FAIL, "No host configured")
-    if name.lower().endswith(CLOUD_SUFFIXES):
+    if name.lower().rstrip(".") in CLOUD_HOSTS:
         return Check(label, FAIL, "The address is Loxone Cloud DNS; an upload needs the local address")
     try:
         addresses = [ipaddress.ip_address(name)]
@@ -77,7 +80,9 @@ def address_check(host: str, resolve=socket.getaddrinfo) -> Check:
         except (OSError, ValueError) as err:
             return Check(label, FAIL, f"The name does not resolve: {err}")
     if addresses and all(a.is_private or a.is_link_local for a in addresses):
-        return Check(label, OK, "The Miniserver is on the local network")
+        shown = ", ".join(sorted({str(a) for a in addresses}))
+        detail = "The Miniserver is on the local network" + (f" ({name} → {shown})" if shown != name else "")
+        return Check(label, OK, detail)
     return Check(label, FAIL, "The address is not on the local network; an upload needs the local address")
 
 

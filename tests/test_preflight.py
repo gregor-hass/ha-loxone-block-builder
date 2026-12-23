@@ -104,6 +104,12 @@ def test_address(host: str, status: str) -> None:
 def test_address_resolves_names() -> None:
     fake = lambda name, port: [(0, 0, 0, "", ("192.168.1.20", 0))]  # noqa: E731
     assert address_check("miniserver.local", resolve=fake).status == OK
+    # Loxone's local HTTPS name resolves to the local IP: local (made-up serial).
+    local = "https://192-168-1-20.504f00000000.dyndns.loxonecloud.com"
+    check = address_check(local, resolve=fake)
+    assert check.status == OK and "192.168.1.20" in check.detail
+    public = lambda name, port: [(0, 0, 0, "", ("8.8.8.8", 0))]  # noqa: E731
+    assert address_check(local, resolve=public).status == FAIL
     assert host_name("https://miniserver.local:8443/") == "miniserver.local"
 
 
