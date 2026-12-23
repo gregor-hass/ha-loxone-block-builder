@@ -164,3 +164,20 @@ newest program in `/dev/fslist/prog`, FTP port 21 answers, login works, `/prog` 
 to add to the real upload: refuse when the running program changed since generating, and
 download again after the restart to confirm the Miniserver runs exactly the uploaded file.
 
+## Live connection (since 0.7.0-pre.1)
+
+`loxws.py` (written for this project from Loxone's protocol description; PyLoxone's
+library is AGPL and is not used or copied) and `live.py`. Public key over HTTP, websocket
+`/ws/rfc6455` (subprotocol `remotecontrol`), RSA key exchange of an AES-256 session key,
+`getkey2`, AES-encrypted `getjwt` with permission 2 (short-lived web token), then
+`enablebinstatusupdate`; value and text event tables update `LiveStates.values`
+(state UUID -> value), keepalive every 60 s, reconnect with backoff (5 min after a
+refused login), `killtoken` on unload. Read-only: no `jdev/sps/io` commands. Entities:
+**Live connection** (hub) and **Charging mode** per Wallbox block (structure control
+found by block name; `mode`, `modes`, `limit` states).
+
+Next: send the sync's values over this connection (HTTP as fallback); the charging
+control choice in the dialog (Home Assistant control: one mode set by logic, power limit
+from an entity; Loxone control: mode names from the dialog, current mode to a named
+sensor).
+

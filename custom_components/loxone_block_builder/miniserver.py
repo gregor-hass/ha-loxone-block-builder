@@ -52,7 +52,7 @@ async def fetch_structure(
         async with session.get(
             url,
             auth=aiohttp.BasicAuth(username, password),
-            ssl=None if verify_ssl else False,
+            ssl=bool(verify_ssl),
             timeout=aiohttp.ClientTimeout(total=30),
         ) as resp:
             if resp.status in (401, 403):
@@ -83,7 +83,7 @@ async def fetch_bytes(
         async with session.get(
             url,
             auth=aiohttp.BasicAuth(username, password),
-            ssl=None if verify_ssl else False,
+            ssl=bool(verify_ssl),
             timeout=aiohttp.ClientTimeout(total=120),
         ) as resp:
             if resp.status in (401, 403):
@@ -164,7 +164,7 @@ async def send_value(
         async with session.get(
             url,
             auth=aiohttp.BasicAuth(username, password),
-            ssl=None if verify_ssl else False,
+            ssl=bool(verify_ssl),
             timeout=aiohttp.ClientTimeout(total=15),
         ) as resp:
             if resp.status in (401, 403):

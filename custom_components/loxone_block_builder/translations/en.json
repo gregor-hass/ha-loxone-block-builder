@@ -50,6 +50,19 @@
         "state": {
           "draft": "Draft"
         }
+      },
+      "live_connection": {
+        "name": "Live connection",
+        "state": {
+          "connecting": "Connecting",
+          "connected": "Connected",
+          "disconnected": "Disconnected",
+          "stopped": "Stopped",
+          "login_refused": "Login refused"
+        }
+      },
+      "charging_mode": {
+        "name": "Charging mode"
       }
     },
     "button": {

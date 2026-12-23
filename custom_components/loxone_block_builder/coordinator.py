@@ -27,6 +27,8 @@ _LOGGER = logging.getLogger(__name__)
 class StructureCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Fetch LoxAPP3.json from the Miniserver every few minutes."""
 
+    live: Any = None  # LiveStates, set in async_setup_entry
+
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         """Initialize."""
         super().__init__(

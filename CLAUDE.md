@@ -6,6 +6,9 @@
   inputs the tool generated for a block, only while that block's "Sync values to Loxone"
   switch is on (off by default). Do not widen it (other objects, programs, restarts)
   without new approval.
+- The live connection (websocket) may log in (short-lived web token), keep alive, receive
+  states and log out. Sending commands over it (jdev/sps/io/...) needs the same approval
+  as any other write.
 - There is only one Miniserver (a live house, no test unit). Treat every write as
   production.
 - The integration is standalone: it has its own Miniserver login in its config flow.

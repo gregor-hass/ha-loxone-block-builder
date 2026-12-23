@@ -1,6 +1,6 @@
 """Loxone Block Builder: create Loxone function blocks from Home Assistant.
 
-Reads the Miniserver (structure, program). The only writes are input values for
+Reads the Miniserver (structure, program, live states over the websocket). The only writes are input values for
 the generated virtual inputs, while a block's "Sync values to Loxone" switch is on.
 It never uploads a program or restarts the Miniserver.
 """
@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 
 from .coordinator import StructureCoordinator
 from .downloads import async_register as async_register_downloads
+from .live import LiveStates
 
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 
@@ -30,6 +31,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoxoneBlockBuilderConfig
     coordinator = StructureCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    # Live states over the websocket (read-only); reconnects by itself.
+    coordinator.live = LiveStates(hass, dict(entry.data))
+    entry.async_create_background_task(
+        hass, coordinator.live.client.run(), name=f"loxone_block_builder live {entry.title}"
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
@@ -41,5 +47,8 @@ async def _async_reload(hass: HomeAssistant, entry: LoxoneBlockBuilderConfigEntr
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: LoxoneBlockBuilderConfigEntry) -> bool:
-    """Unload a config entry."""
+    """Unload a config entry: log out of the live connection, remove the entities."""
+    live = getattr(entry.runtime_data, "live", None)
+    if live is not None:
+        await live.client.stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

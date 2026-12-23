@@ -45,5 +45,12 @@ def mock_fetch():
             "custom_components.loxone_block_builder.config_flow.fetch_structure",
             return_value=STRUCTURE,
         ),
+        # No live connection in these tests (tests/test_loxws.py covers it).
+        patch("custom_components.loxone_block_builder.loxws.LoxoneWebsocket.run", _no_run),
+        patch("custom_components.loxone_block_builder.loxws.LoxoneWebsocket.stop", _no_run),
     ):
         yield fetch
+
+
+async def _no_run(self) -> None:
+    return None

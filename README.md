@@ -6,7 +6,7 @@ Create Loxone function blocks (Room Comfort Controller, Wallbox) from a Home Ass
 dialog, wire them to Home Assistant entities, and see them in the Loxone app without
 opening Loxone Config.
 
-**Status: 0.6.0.** Connects to your Miniserver with its own login. Shows
+**Status: 0.7.0-pre.1.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Add Loxone block** dialog generates the changed Loxone program as a **download** (a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive) that you apply with Loxone
@@ -62,7 +62,7 @@ built by hand in Loxone Config; it is used as the template.
 
 The Home Assistant app loads the dialog texts once and keeps them until the page reloads.
 After an update that adds dialog pages, it may still use the old texts. Every page of the
-dialog ends with a line like *Loxone Block Builder 0.6.0*. If that line is missing
+dialog ends with a line like *Loxone Block Builder 0.7.0-pre.1*. If that line is missing
 or shows an older version, the app is showing old texts:
 
 - **Android/iOS app:** Settings → Companion app → Troubleshooting → **Reset frontend
@@ -87,6 +87,21 @@ After you applied the generated program (open the `.Loxone` file in Loxone Confi
 - It only writes values to these virtual inputs: never the program, never a restart.
   Turning the switch off stops sending; the inputs keep their last value. The switch
   remembers its state across Home Assistant restarts.
+
+## Live connection and charging mode
+
+The integration keeps a live connection to the Miniserver (its websocket, like the
+Loxone app) and receives every state change as it happens. It logs in with your login as
+a short-lived web token and logs out again when Home Assistant stops or the integration
+is reloaded. It only reads: no commands are sent over it in this version.
+
+- **Live connection** (Miniserver device, diagnostic): Connected, Connecting,
+  Disconnected or Login refused; the attribute `detail` says why. After a wrong login it
+  waits 5 minutes before trying again.
+- **Charging mode** (each Wallbox block device): the block's current mode as named in
+  Loxone (for example *Max. Ladeleistung*; *Manual* for the fixed setpoint mode), with
+  the attributes `mode_id`, `modes` (all mode names) and `limit_kw`. It is unavailable
+  until the block's program runs on the Miniserver and the live connection is up.
 
 ## Check upload readiness
 

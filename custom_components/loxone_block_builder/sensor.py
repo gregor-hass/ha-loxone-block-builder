@@ -1,7 +1,8 @@
-"""Read-only sensors: what the Miniserver structure contains."""
+"""Read-only sensors: what the Miniserver structure contains, and live states."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -13,7 +14,8 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigSubentry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -74,6 +76,7 @@ async def async_setup_entry(
         config_entry_id=entry.entry_id, **hub_device_info(coordinator)
     )
     async_add_entities(StructureSensor(coordinator, d) for d in SENSORS)
+    async_add_entities([LiveConnectionSensor(coordinator)])
     for subentry_id, subentry in entry.subentries.items():
         if subentry.subentry_type != "block":
             continue
@@ -89,7 +92,10 @@ async def async_setup_entry(
         if device.via_device_id != hub.id:
             # Set by id: works on every supported Home Assistant version.
             registry.async_update_device(device.id, via_device_id=hub.id)
-        async_add_entities([BlockStatusSensor(subentry)], config_subentry_id=subentry_id)
+        entities: list[SensorEntity] = [BlockStatusSensor(subentry)]
+        if definition.control_type == "Wallbox2":
+            entities.append(ChargingModeSensor(coordinator, subentry))
+        async_add_entities(entities, config_subentry_id=subentry_id)
 
 
 def hub_device_info(coordinator: StructureCoordinator) -> DeviceInfo:
@@ -159,4 +165,149 @@ class BlockStatusSensor(SensorEntity):
             "inputs": {
                 i.loxone: data.get(CONF_INPUTS, {}).get(i.key) for i in definition.inputs
             },
+        }
+
+
+LIVE_STATUSES = ["connecting", "connected", "disconnected", "login_refused", "stopped"]
+MANUAL_MODE_ID = 99
+
+
+class LiveConnectionSensor(SensorEntity):
+    """State of the live (websocket) connection to the Miniserver."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "live_connection"
+    _attr_icon = "mdi:lan-connect"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = LIVE_STATUSES
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: StructureCoordinator) -> None:
+        """Initialize."""
+        self._live = coordinator.live
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_live_connection"
+        self._attr_device_info = hub_device_info(coordinator)
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the connection."""
+        if self._live is not None:
+            self.async_on_remove(self._live.listen(self._changed))
+
+    @callback
+    def _changed(self) -> None:
+        # Called for every batch of states too; write only when the status changes.
+        key = (self.native_value, self._live.detail)
+        if key != getattr(self, "_seen", None):
+            self._seen = key
+            self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> str | None:
+        """connecting, connected, disconnected, login_refused or stopped."""
+        status = self._live.status if self._live is not None else "stopped"
+        return status if status in LIVE_STATUSES else "disconnected"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Why it is not connected, and how many states it receives."""
+        if self._live is None:
+            return {}
+        return {"detail": self._live.detail, "states": len(self._live.values)}
+
+
+def mode_names(text: Any) -> dict[int, str]:
+    """Mode id -> name from the Wallbox "modes" state (a JSON list as text)."""
+    try:
+        modes = json.loads(text) if isinstance(text, str) else text
+    except ValueError:
+        return {}
+    names: dict[int, str] = {}
+    for mode in modes if isinstance(modes, list) else []:
+        try:
+            mode_id = int(mode.get("id"))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        names[mode_id] = (mode.get("name") or "").strip()
+    return names
+
+
+class ChargingModeSensor(CoordinatorEntity[StructureCoordinator], SensorEntity):
+    """The Wallbox block's current charging mode, live from the Miniserver."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "charging_mode"
+    _attr_icon = "mdi:ev-plug-type2"
+
+    def __init__(self, coordinator: StructureCoordinator, subentry: ConfigSubentry) -> None:
+        """Initialize from the block's subentry."""
+        super().__init__(coordinator)
+        self._live = coordinator.live
+        self._block_name = subentry.data.get("name", subentry.title)
+        self._attr_unique_id = f"{subentry.subentry_id}_charging_mode"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the live states."""
+        await super().async_added_to_hass()
+        if self._live is not None:
+            self.async_on_remove(self._live.listen(self._changed))
+
+    @callback
+    def _changed(self) -> None:
+        state = self._states()
+        key = (self._live.values.get(state.get("mode")), self._live.values.get(state.get("modes")),
+               self._live.values.get(state.get("limit")), self.available)
+        if key != getattr(self, "_seen", None):
+            self._seen = key
+            self.async_write_ha_state()
+
+    def _control(self) -> dict[str, Any] | None:
+        """The block in the structure (by name), once its program runs on the Miniserver."""
+        found = [c for c in controls_of_type(self.coordinator.data or {}, "Wallbox2")
+                 if c.get("name") == self._block_name]
+        return found[0] if len(found) == 1 else None
+
+    def _states(self) -> dict[str, str]:
+        control = self._control()
+        return ((control or {}).get("structure") or {}).get("states") or {}
+
+    @property
+    def available(self) -> bool:
+        """Only with a live connection and the block in the running program."""
+        return (
+            super().available and self._live is not None and self._live.status == "connected"
+            and self._live.values.get(self._states().get("mode")) is not None
+        )
+
+    def _mode(self) -> tuple[int | None, dict[int, str]]:
+        states = self._states()
+        value = self._live.values.get(states.get("mode")) if self._live else None
+        names = mode_names(self._live.values.get(states.get("modes"))) if self._live else {}
+        try:
+            return (int(value) if value is not None else None), names
+        except (TypeError, ValueError):
+            return None, names
+
+    @staticmethod
+    def _label(mode_id: int, names: dict[int, str]) -> str:
+        if names.get(mode_id):
+            return names[mode_id]
+        return "Manual" if mode_id == MANUAL_MODE_ID else f"Mode {mode_id}"
+
+    @property
+    def native_value(self) -> str | None:
+        """The mode's name (as set in Loxone), else "Mode <n>" or "Manual"."""
+        mode_id, names = self._mode()
+        return None if mode_id is None else self._label(mode_id, names)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Mode number, all mode names and the current power limit (kW)."""
+        mode_id, names = self._mode()
+        limit = self._live.values.get(self._states().get("limit")) if self._live else None
+        return {
+            "mode_id": mode_id,
+            "modes": {str(k): self._label(k, names) for k in sorted(names)},
+            "limit_kw": limit,
         }
