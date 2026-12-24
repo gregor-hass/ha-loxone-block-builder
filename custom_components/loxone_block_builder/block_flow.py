@@ -46,7 +46,7 @@ from .const import VERSION
 from .downloads import async_add_download
 from .apply import Generated, async_apply
 from .outputs import CONF_OUTPUTS, WALLBOX_OUTPUTS, wiring_problem
-from .generator import ValueInput, link
+from .generator import GenerateResult, ValueInput, link
 from .miniserver import CannotConnect, InvalidAuth, controls_of_type
 from .program import ProgramError, sha256
 from .program_access import async_check_program, backup_folder
@@ -106,6 +106,45 @@ class BlockSubentryFlow(ConfigSubentryFlow):
 
     def _definition(self) -> BlockDefinition:
         return BLOCK_TYPES[self._data[CONF_BLOCK_TYPE]]
+
+    # ---- hooks (the Loxone sync dialog changes these) -------------------
+
+    def _summary(self) -> str:
+        return summary(self.hass, self._data)
+
+    async def _change(self, raw: bytes) -> GenerateResult:
+        """The change to the program (in memory): link the block."""
+        definition = self._definition()
+        return await self.hass.async_add_executor_job(
+            lambda: link(
+                raw,
+                block_uuid=self._data.get(CONF_BLOCK_UUID) or "",
+                program_type=definition.program_type,
+                value_inputs=[
+                    ValueInput(i.connector, i.loxone, analog=i.kind not in ("binary", "constant"))
+                    for i, _ in feeds(definition, self._data)
+                ],
+                modes=mode_names(self._data),
+            )
+        )
+
+    def _nothing_to_change(self) -> tuple[str, str]:
+        return (
+            f"Nothing to change: {self._data[CONF_NAME]} is already linked",
+            "Every chosen input is already fed by its virtual input, and the modes are "
+            "as chosen. There is nothing to upload.",
+        )
+
+    def _ready_headline(self) -> str:
+        return f"Changed program ready: {self._data[CONF_NAME]} linked"
+
+    def _app_note(self) -> str:
+        return (
+            "ℹ️ The block itself was built in Loxone Config, so the app already shows it. "
+            "The app's structure file (LoxAPP3.json) is written only by Loxone Config: "
+            "details it holds about the block, such as which modes only the logic can "
+            "select, update after the next save from Loxone Config."
+        )
 
     # ---- entry points --------------------------------------------------
 
@@ -362,7 +401,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema({}),
-            description_placeholders={"summary": summary(self.hass, self._data)},
+            description_placeholders={"summary": self._summary()},
         )
 
     async def async_step_backup(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -485,13 +524,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             "🔒 Nothing was written to the Miniserver and it was not restarted."
             if not written else ""
         )
-        app_note = (
-            "ℹ️ The block itself was built in Loxone Config, so the app already shows it. "
-            "The app's structure file (LoxAPP3.json) is written only by Loxone Config: "
-            "details it holds about the block, such as which modes only the logic can "
-            "select, update after the next save from Loxone Config."
-            if ok else ""
-        )
+        app_note = self._app_note() if ok else ""
         self._applied_report = "\n\n".join(
             [head, "**What was done:**", *lines, *([app_note] if app_note else []),
              *([tail] if tail else []),
@@ -515,7 +548,6 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         The report always says what was done, what failed and what happens next.
         """
         entry = self._get_entry()
-        definition = self._definition()
         block = self._data[CONF_NAME]
         done: list[str] = []
         finish = (
@@ -567,19 +599,8 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         else:
             done.append("⚠️ No backup made (you chose to skip it).")
 
-        # 3. Link the block in a copy of the program and check it (in memory).
-        result = await self.hass.async_add_executor_job(
-            lambda: link(
-                raw,
-                block_uuid=self._data.get(CONF_BLOCK_UUID) or "",
-                program_type=definition.program_type,
-                value_inputs=[
-                    ValueInput(i.connector, i.loxone, analog=i.kind not in ("binary", "constant"))
-                    for i, _ in feeds(definition, self._data)
-                ],
-                modes=mode_names(self._data),
-            )
-        )
+        # 3. Change a copy of the program and check it (in memory).
+        result = await self._change(raw)
         self._disconnected = list(result.disconnected)
         if result.disconnected:
             done.append(
@@ -604,12 +625,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
         # 4. Offer the files.
         if result.checks.get("nothing_to_change"):
             self._data["status"] = STATUS_APPLIED  # the Miniserver already runs this link
-            return report(
-                True,
-                f"Nothing to change: {block} is already linked",
-                "Every chosen input is already fed by its virtual input, and the modes are "
-                "as chosen. There is nothing to upload.",
-            )
+            return report(True, *self._nothing_to_change())
         safe = "".join(ch if ch.isalnum() else "_" for ch in block)
         links = [f"[{safe}.Loxone]({async_add_download(self.hass, f'{safe}.Loxone', result.project)}) "
                  "(open in Loxone Config to review)"]
@@ -637,7 +653,7 @@ class BlockSubentryFlow(ConfigSubentryFlow):
             )
         return report(
             True,
-            f"Changed program ready: {block} linked",
+            self._ready_headline(),
             "**Download (links work for 30 minutes):** " + " · ".join(links),
             "⚠️ The files contain your Loxone users and passwords: keep them private.",
             nxt,

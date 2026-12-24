@@ -4,10 +4,12 @@
   explicit approval for that specific change. Reading is fine.
 - The value sync is the one approved runtime write: values only, only to the virtual
   inputs the tool generated for a block, only while that block's "Sync values to Loxone"
-  switch is on (off by default). Do not widen it (other objects, programs, restarts)
-  without new approval.
-- The upload (FTPS `sps_new.zip` plus `/jdev/sps/restart`) runs only from the block
-  dialog's page "Upload and restart the Miniserver now", after the owner ticks its box.
+  switch is on (off by default). The same holds for the "Loxone sync" (tagged
+  entities): values only, only to the virtual inputs the tool created for tagged
+  entities, only while "Sync tagged entities to Loxone" is on (approved by the owner).
+  Do not widen it (other objects, programs, restarts) without new approval.
+- The upload (FTPS `sps_new.zip` plus `/jdev/sps/restart`) runs only from the block or
+  Loxone sync dialog's page "Upload and restart the Miniserver now", after the owner ticks its box.
   That tick is the owner's approval for that one upload. Claude never starts it, never
   ticks it, and never drives that page through the Home Assistant API. No other code
   may upload or restart.

@@ -99,6 +99,9 @@
       },
       "forward": {
         "name": "Forward outputs"
+      },
+      "sync_tagged": {
+        "name": "Sync tagged entities to Loxone"
       }
     },
     "number": {
@@ -262,6 +265,78 @@
       },
       "progress": {
         "generate": "Reading the program from the Miniserver, saving the backup if you chose it, linking the block in a copy and checking the copy. This can take up to a minute. Nothing is sent to the Miniserver on this page.\n\n_Loxone Block Builder {version}_",
+        "apply": "Checking, backing up, uploading the program over FTPS and restarting the Miniserver, then checking that it runs the new program. This can take a few minutes. Do not restart Home Assistant meanwhile.\n\n_Loxone Block Builder {version}_"
+      }
+    },
+    "tagged": {
+      "initiate_flow": {
+        "user": "Set up Loxone sync (tagged entities)",
+        "reconfigure": "Edit Loxone sync (tagged entities)"
+      },
+      "entry_type": "Loxone sync (tagged entities)",
+      "step": {
+        "entities": {
+          "title": "Step 1 of 4: tagged entities",
+          "description": "Every entity with the label **{label}** gets a virtual input on the Miniserver, in its Virtual Inputs list (on no page, connected to nothing). Below, each gets its **Loxone name**: change it here as you like; the entity in Home Assistant keeps its own name.\n\n**Mapped** (entity → input type):\n{mapped}\n\n{skipped}\n\n{dropped}\n\nDigital inputs get 1 or 0 (on/off), analog inputs the number in the entity's own unit. Only the state is sent, never attributes.\n\n_Loxone Block Builder {version}_"
+        },
+        "confirm": {
+          "title": "Step 2 of 4: check",
+          "description": "This is what will be made:\n\n{summary}\n\n**Next:** you choose whether to back up the current program. Then the program is read from the Miniserver, the virtual inputs are added in a copy and the copy is checked. Nothing is sent to the Miniserver on these pages; uploading is a separate page after the result, which you must confirm.\n\n_Loxone Block Builder {version}_"
+        },
+        "backup": {
+          "title": "Step 3 of 4: back up the current program?",
+          "description": "When you press Submit, the current program is read from the Miniserver (read-only). With backup on, it is first saved in /config/loxone_block_builder/backups/ as the original file and as a .Loxone project you can open in Loxone Config, and both are read back to check them.\n\nThen the virtual inputs are added in a copy of the program and the copy is checked. This can take up to a minute. Nothing is sent to the Miniserver on this page; uploading is a separate, explicit page after the result.\n\n_Loxone Block Builder {version}_",
+          "data": {
+            "backup_first": "Back up the current program first"
+          },
+          "data_description": {
+            "backup_first": "Recommended. Turn off only if you made a backup a moment ago. If the backup fails, nothing is generated."
+          }
+        },
+        "generate": {
+          "title": "Working…"
+        },
+        "result": {
+          "title": "Step 4 of 4: result",
+          "description": "{report}\n\n_Loxone Block Builder {version}_",
+          "menu_options": {
+            "finish": "Finish: save in Home Assistant only (nothing is uploaded)",
+            "apply": "Upload to the Miniserver… (opens the confirmation page; nothing is uploaded yet)"
+          }
+        },
+        "apply": {
+          "title": "⚠️ Upload and restart the Miniserver now",
+          "description": "**This is the step that really changes your Miniserver.** When you tick the box and press Submit, Home Assistant will:\n\n1. check again: local address, Miniserver running, FTPS login, nothing pending (read-only)\n2. check that the Miniserver still runs `{program}`, the program the change was made from (read-only)\n3. back up that program to /config/loxone_block_builder/backups/ and read the backup back\n4. **upload** the changed program (with the virtual inputs for the tagged entities) over FTPS as /prog/sps_new.zip, read back and compared\n5. **restart** the Miniserver's program, which loads the new program. For a moment the house logic stops and starts again.\n6. wait until it runs again and check that it runs exactly the uploaded program\n\nNothing is connected or removed: the virtual inputs are only added (or renamed).\n\nIf a check in steps 1 to 3 fails, nothing is uploaded. Without the box ticked, nothing happens; close the dialog to cancel.\n\n_Loxone Block Builder {version}_",
+          "data": {
+            "upload_and_restart": "Yes, upload this program to the Miniserver and restart it now"
+          }
+        },
+        "applying": {
+          "title": "Uploading and restarting…"
+        },
+        "applied": {
+          "title": "Upload result",
+          "description": "{report}\n\n_Loxone Block Builder {version}_"
+        }
+      },
+      "error": {
+        "entity_not_found": "This entity does not exist.",
+        "wrong_unit": "This entity has a unit the block cannot use.",
+        "not_confirmed": "Tick the box to upload and restart. To cancel, close the dialog: nothing is uploaded.",
+        "mode_gap": "Fill the modes in order without gaps (mode 1, then mode 2, ...).",
+        "mode_duplicate": "Each mode needs a different name.",
+        "block_missing": "This block is no longer in the Miniserver's structure. Save the project from Loxone Config and try again.",
+        "block_linked": "This block is already linked by another entry. Edit that entry instead.",
+        "bad_name": "Give a name of 1 to 63 characters, without \"/\".",
+        "duplicate_name": "Two entities have this Loxone name; each virtual input needs its own."
+      },
+      "abort": {
+        "already_configured": "Loxone sync is already set up for this Miniserver. Open it with its menu (Reconfigure) to change it.",
+        "no_tagged": "No entity carries the label \"{label}\" yet, or none of the tagged ones can be mapped. Tag entities with it (each entity's settings → Labels), then try again.\n\n{skipped}",
+        "reconfigure_successful": "Loxone sync was updated in Home Assistant."
+      },
+      "progress": {
+        "generate": "Reading the program from the Miniserver, saving the backup if you chose it, adding the virtual inputs in a copy and checking the copy. This can take up to a minute. Nothing is sent to the Miniserver on this page.\n\n_Loxone Block Builder {version}_",
         "apply": "Checking, backing up, uploading the program over FTPS and restarting the Miniserver, then checking that it runs the new program. This can take a few minutes. Do not restart Home Assistant meanwhile.\n\n_Loxone Block Builder {version}_"
       }
     }

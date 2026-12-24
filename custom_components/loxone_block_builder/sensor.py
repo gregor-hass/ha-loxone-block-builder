@@ -17,6 +17,7 @@ from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import EntityCategory, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -36,6 +37,7 @@ from .coordinator import StructureCoordinator
 from .miniserver import controls_of_type, named_items
 from .output_entities import BlockOutputEntity
 from .outputs import WALLBOX_OUTPUTS
+from .tagged import CONF_ITEMS, SUBENTRY_TYPE, classify, current_entity_id, tagged_entities
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -77,6 +79,9 @@ async def async_setup_entry(
     async_add_entities(StructureSensor(coordinator, d) for d in SENSORS)
     async_add_entities([LiveConnectionSensor(coordinator)])
     for subentry_id, subentry in entry.subentries.items():
+        if subentry.subentry_type == SUBENTRY_TYPE:
+            async_add_entities([TaggedStatusSensor(hass, subentry)], config_subentry_id=subentry_id)
+            continue
         if subentry.subentry_type != "block":
             continue
         definition = BLOCK_TYPES[subentry.data[CONF_BLOCK_TYPE]]
@@ -98,6 +103,18 @@ def async_register_devices(entry: LoxoneBlockBuilderConfigEntry, hass: HomeAssis
         config_entry_id=entry.entry_id, **_hub_device(entry.runtime_data)
     )
     for subentry_id, subentry in entry.subentries.items():
+        if subentry.subentry_type == SUBENTRY_TYPE:
+            device = registry.async_get_or_create(
+                config_entry_id=entry.entry_id,
+                config_subentry_id=subentry_id,
+                identifiers={(DOMAIN, subentry_id)},
+                name=subentry.title,
+                manufacturer="Loxone Block Builder",
+                model="Tagged entities",
+            )
+            if device.via_device_id != hub.id:
+                registry.async_update_device(device.id, via_device_id=hub.id)
+            continue
         if subentry.subentry_type != "block":
             continue
         definition = BLOCK_TYPES[subentry.data[CONF_BLOCK_TYPE]]
@@ -186,6 +203,56 @@ class BlockStatusSensor(SensorEntity):
             "inputs": {
                 i.loxone: data.get(CONF_INPUTS, {}).get(i.key) for i in definition.inputs
             },
+        }
+
+
+class TaggedStatusSensor(SensorEntity):
+    """Loxone sync: draft or applied, and which tagged entities are not set up yet."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "block_status"
+    _attr_icon = "mdi:tag-arrow-right"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = [STATUS_DRAFT, STATUS_APPLIED]
+
+    def __init__(self, hass: HomeAssistant, subentry: ConfigSubentry) -> None:
+        self._items = dict(subentry.data.get(CONF_ITEMS) or {})
+        self._attr_unique_id = f"{subentry.subentry_id}_status"
+        self._attr_native_value = subentry.data.get("status", STATUS_DRAFT)
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
+
+    async def async_added_to_hass(self) -> None:
+        # Tags change at any time: look again when labels are edited.
+        self.async_on_remove(self.hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_updated
+        ))
+
+    @callback
+    def _registry_updated(self, _event) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Synced entities, tagged ones not set up yet, and set-up ones no longer tagged."""
+        tagged = tagged_entities(self.hass)
+        ids = {e.id for e in tagged}
+        return {
+            "synced": {
+                current_entity_id(self.hass, rid, i.get("entity_id", "")): i["name"]
+                for rid, i in self._items.items()
+            },
+            "tagged_not_set_up": [
+                e.entity_id for e in tagged if e.id not in self._items
+                and classify(self.hass.states.get(e.entity_id), e.entity_id)[0] is not None
+            ],
+            "cannot_be_mapped": [
+                e.entity_id for e in tagged
+                if classify(self.hass.states.get(e.entity_id), e.entity_id)[0] is None
+            ],
+            "no_longer_tagged": [
+                current_entity_id(self.hass, rid, i.get("entity_id", ""))
+                for rid, i in self._items.items() if rid not in ids
+            ],
         }
 
 

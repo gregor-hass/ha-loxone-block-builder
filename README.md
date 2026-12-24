@@ -7,7 +7,7 @@ Config, and a Home Assistant dialog links it to Home Assistant entities through 
 inputs, sets its charging modes and, after your explicit confirmation, uploads the
 change to the Miniserver.
 
-**Status: 0.7.1.** Connects to your Miniserver with its own login. Shows
+**Status: 0.8.0-pre.1.** Connects to your Miniserver with its own login. Shows
 **Rooms**, **Categories** and **Wallbox blocks**, has a **Back up program** button, and the
 **Link a Loxone block** dialog makes the changed Loxone program (also as a **download**: a
 `.Loxone` file for Loxone Config and the `sps_new.zip` archive). Each block has a **Sync values to Loxone** switch (off by default) that sends the
@@ -172,6 +172,58 @@ output as its own entity only. A block with wired outputs gets a **Forward outpu
 switch (off by default); while it is on, each wired output is copied to its entity when
 it changes. Forwarding only sets Home Assistant entities and sends nothing to the
 Miniserver; nothing here is specific to a charger make.
+
+## Loxone sync: any entity, by tag
+
+Tag any entity with the Home Assistant label **Loxone sync** (the integration creates
+the label; each entity's settings → Labels). Then add **Set up Loxone sync (tagged
+entities)** on the Miniserver entry (one per Miniserver; open it again with
+Reconfigure after tagging more entities).
+
+- Page 1 lists every tagged entity with the input type it gets, and those that cannot
+  be mapped. Each gets a **Loxone name**: by default the entity's name, changed there
+  as you like. Only the virtual input gets that name; the Home Assistant entity keeps
+  its own.
+- The virtual inputs are created in the program's **Virtual Inputs** list only: on no
+  page, connected to nothing. Use them in Loxone Config from there.
+- They are tracked by their Loxone ID, so renaming them in Loxone Config, renaming them
+  again in the dialog, or renaming the Home Assistant entity keeps the sync working.
+- The same pages as the block dialog follow (backup, result, and the separate upload
+  page that only runs when you tick its box). Nothing is uploaded otherwise.
+- **Sync tagged entities to Loxone** (on the Loxone sync device, off by default) sends
+  the states over the live connection, like a block's sync. The **Status** sensor lists
+  what is synced, tagged entities not set up yet, those that cannot be mapped, and set-up
+  entities that are no longer tagged.
+- An entity whose tag is removed stops being synced after the next run of the dialog;
+  its virtual input stays in Loxone (delete it there if unused).
+
+### What maps to which input type
+
+Only the entity's state is sent, never its attributes.
+
+| Entities | Virtual input | Value sent |
+|---|---|---|
+| `binary_sensor`, `switch`, `input_boolean`, `light`, `fan`, `siren`, `humidifier`, `remote`, `automation`, `script`, `schedule`, `calendar`, `update` | digital | on = 1, off = 0 |
+| `lock` | digital | locked = 1, else 0 |
+| `cover`, `valve` | digital | open or opening = 1, else 0 |
+| `person`, `device_tracker` | digital | home = 1, else 0 |
+| `sensor` with a number state | analog | the number, in the entity's own unit (no conversion) |
+| `number`, `input_number`, `counter`, `zone` (people in it), `todo` (open items) | analog | the number |
+
+Unknown or unavailable states are not sent.
+
+### What cannot be mapped
+
+Virtual inputs take numbers or on/off, not text, so these are listed as not mappable:
+
+- sensors with a text state, and `enum`, `timestamp` or `date` sensors
+- `select`, `input_select`, `text`, `input_text`
+- `climate`, `water_heater` (their state is the mode; temperatures are attributes)
+- `media_player`, `alarm_control_panel`, `vacuum`, `lawn_mower`, `weather`, `sun`, `timer`
+- `date`, `time`, `datetime`, `input_datetime`
+- `button`, `input_button`, `event`, `scene` (no lasting state)
+- `camera`, `image`, `tts`, `stt`, `conversation`, `notify`
+- any other kind not in the table above
 
 ## Upload to the Miniserver
 

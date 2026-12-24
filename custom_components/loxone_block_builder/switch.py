@@ -40,7 +40,8 @@ from .number import limit_unique_id
 from .outputs import CONF_OUTPUTS, WALLBOX_OUTPUTS, block_control, forward_call, output_value
 from .program import ProgramError
 from .program_access import async_check_program
-from .sync import RESEND_MINUTES, BlockSync, InputSync, convert, format_value
+from .sync import RESEND_MINUTES, BlockSync, InputSync, TaggedSync, convert, format_value
+from .tagged import CONF_ITEMS, SUBENTRY_TYPE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -64,6 +65,8 @@ async def async_setup_entry(
             if subentry.data.get(CONF_OUTPUTS):
                 entities.append(ForwardSwitch(entry, subentry))
             async_add_entities(entities, config_subentry_id=subentry_id)
+        elif subentry.subentry_type == SUBENTRY_TYPE:
+            async_add_entities([TaggedSyncSwitch(entry, subentry)], config_subentry_id=subentry_id)
 
 
 class SyncSwitch(SwitchEntity, RestoreEntity):
@@ -120,11 +123,7 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
 
     async def _start(self) -> None:
         self._stop()
-        # The Charging limit number of this block (Home Assistant control), by unique ID.
-        limit = er.async_get(self.hass).async_get_entity_id(
-            "number", DOMAIN, limit_unique_id(self._subentry_id)
-        ) or ""
-        self._sync = BlockSync.from_data(self._sync.block_name, self._definition, self._data, limit)
+        self._sync = self._build_sync()
         await self._resolve()
         self._unsubs.append(async_track_state_change_event(
             self.hass, [i.entity_id for i in self._sync.inputs if i.entity_id], self._on_change
@@ -137,6 +136,13 @@ class SyncSwitch(SwitchEntity, RestoreEntity):
             self._was_connected = live.status == "connected"
             self._unsubs.append(live.listen(self._live_changed))
         await self._send_all(force=True)
+
+    def _build_sync(self):
+        # The Charging limit number of this block (Home Assistant control), by unique ID.
+        limit = er.async_get(self.hass).async_get_entity_id(
+            "number", DOMAIN, limit_unique_id(self._subentry_id)
+        ) or ""
+        return BlockSync.from_data(self._sync.block_name, self._definition, self._data, limit)
 
     def _stop(self) -> None:
         while self._unsubs:
@@ -317,4 +323,51 @@ class ForwardSwitch(SwitchEntity, RestoreEntity):
             else:
                 self._errors[output.key] = None
         self.async_write_ha_state()
+
+
+class TaggedSyncSwitch(SyncSwitch):
+    """Send the tagged entities' states to their virtual inputs while on (off by default)."""
+
+    _attr_translation_key = "sync_tagged"
+
+    def __init__(self, entry: LoxoneBlockBuilderConfigEntry, subentry: ConfigSubentry) -> None:
+        self._entry = entry
+        self._subentry_id = subentry.subentry_id
+        self._data = dict(subentry.data)
+        self._definition = None
+        self._items = dict(self._data.get(CONF_ITEMS) or {})
+        self._sync = TaggedSync("Loxone sync")
+        self._attr_unique_id = f"{subentry.subentry_id}_sync"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, subentry.subentry_id)})
+        self._attr_is_on = False
+        self._unsubs: list[Any] = []
+        self._lock = asyncio.Lock()
+        self._resolved = False
+        self._was_connected = False
+
+    async def async_added_to_hass(self) -> None:
+        self._sync = self._build_sync()
+        await super().async_added_to_hass()
+        # An entity renamed in Home Assistant: follow its new entity ID.
+        self.async_on_remove(self.hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_updated
+        ))
+
+    @callback
+    def _registry_updated(self, event: Event) -> None:
+        if event.data.get("action") != "update" or "entity_id" not in (event.data.get("changes") or {}):
+            return
+        if any(item.entity_id == event.data["old_entity_id"] for item in self._sync.inputs) \
+                and self._attr_is_on:
+            self.hass.async_create_task(self._start())
+        elif not self._attr_is_on:
+            self._sync = self._build_sync()
+
+    def _build_sync(self):
+        return TaggedSync.from_items(self.hass, self._items)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Per entity (by its current entity ID): virtual input, last value sent, error."""
+        return {item.entity_id or item.key: item.summary() for item in self._sync.inputs}
 

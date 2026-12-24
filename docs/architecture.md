@@ -259,3 +259,12 @@ code 200 expected). Commands are serialized by a lock so answers match. While th
 connection is down the sync sends nothing; on reconnect it sends all values again. The
 HTTP write (`miniserver.send_value`) was removed; HTTP is used only for reads.
 
+Loxone sync, tagged entities (0.8.0-pre.1): `tagged.py` maps entities with the label
+"Loxone sync" to digital or analog virtual inputs (state only). `tagged_flow.TaggedSubentryFlow`
+(subentry type `tagged`, one per entry) reuses the block dialog's pages through hooks
+(`_summary`, `_change`, `_nothing_to_change`, `_ready_headline`, `_app_note`).
+`generator.tag_virtual_inputs` adds virtual inputs to the Virtual Inputs list only (no
+page, no InputRef), finds earlier ones by ID and renames them when the name changed.
+Items are stored by entity registry ID with the virtual input's ID;
+`sync.TaggedSync` resolves by ID, so renames on either side keep working.
+

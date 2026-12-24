@@ -22,6 +22,7 @@ from typing import Any
 from homeassistant.const import STATE_ON
 from homeassistant.core import State
 
+from .tagged import ANALOG, DIGITAL, current_entity_id, value_of
 from .blocks import KINDS, BlockDefinition, feeds
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +39,8 @@ def convert(kind: str, state: State | None) -> float | None:
     """The value Loxone expects, or None when the state has no usable value."""
     if kind == "constant":
         return 1.0
+    if kind in (DIGITAL, ANALOG):  # tagged entities
+        return value_of(kind, state)
     if state is None:
         return None
     if kind == "binary":
@@ -126,4 +129,39 @@ class BlockSync:
                 problems.append(f"{item.title}: {item.last_error}")
             else:
                 item.last_error = None
+        return problems
+
+
+@dataclass
+class TaggedSync:
+    """The tagged entities' virtual inputs, by their IDs (survive renames on both sides)."""
+
+    block_name: str
+    inputs: list[InputSync] = field(default_factory=list)
+    targets: dict[str, str | None] = field(default_factory=dict)  # registry ID -> VI ID
+
+    @classmethod
+    def from_items(cls, hass, items: dict) -> TaggedSync:
+        sync = cls("Loxone sync")
+        for registry_id, item in items.items():
+            sync.targets[registry_id] = item.get("uuid")
+            sync.inputs.append(InputSync(
+                registry_id, current_entity_id(hass, registry_id, item.get("entity_id", "")),
+                item["kind"], item["name"],
+            ))
+        return sync
+
+    def resolve(self, xml: bytes) -> list[str]:
+        """Check each virtual input is in the running program. Returns problems."""
+        root = ET.fromstring(xml)
+        present = {c.get("U") for c in root.iter("C") if c.get("Type") == "VirtualIn"}
+        problems = []
+        for item in self.inputs:
+            target = self.targets.get(item.key)
+            if target and target in present:
+                item.uuid, item.last_error = target, None
+                continue
+            item.uuid = None
+            item.last_error = "Virtual input not in the running program (upload it first)"
+            problems.append(f"{item.title}: {item.last_error}")
         return problems

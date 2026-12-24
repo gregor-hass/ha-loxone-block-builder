@@ -33,6 +33,8 @@ from homeassistant.helpers.selector import (
 )
 
 from .block_flow import BlockSubentryFlow
+from .tagged import SUBENTRY_TYPE
+from .tagged_flow import TaggedSubentryFlow
 from .const import DEFAULT_PORT, DOMAIN
 from .miniserver import CannotConnect, InvalidAuth, fetch_structure
 
@@ -64,7 +66,7 @@ class LoxoneBlockBuilderConfigFlow(ConfigFlow, domain=DOMAIN):
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
         """Blocks are subentries of the Miniserver entry ("Add Loxone block")."""
-        return {"block": BlockSubentryFlow}
+        return {"block": BlockSubentryFlow, SUBENTRY_TYPE: TaggedSubentryFlow}
 
     async def _validate(self, data: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
         """Try to read the structure file. Return (structure, errors)."""

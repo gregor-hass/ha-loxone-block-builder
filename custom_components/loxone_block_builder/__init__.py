@@ -37,8 +37,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoxoneBlockBuilderConfig
         hass, coordinator.live.client.run(), name=f"loxone_block_builder live {entry.title}"
     )
     from .sensor import async_register_devices  # noqa: PLC0415 - platform module
+    from .tagged import async_ensure_label  # noqa: PLC0415
 
     async_register_devices(entry, hass)
+    await async_ensure_label(hass)  # the "Loxone sync" label, to tag entities with
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True

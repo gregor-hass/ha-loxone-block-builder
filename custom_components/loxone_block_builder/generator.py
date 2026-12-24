@@ -259,6 +259,54 @@ def _package(raw: bytes, original_check, new_xml: bytes, result: GenerateResult)
 # ---- link an existing block (built in Loxone Config) -------------------------
 
 
+def _create_vi(
+    root: ET.Element, xml: bytes, caption_end: int | None, analog: bool, title: str,
+    number: int, room: str | None = None, cat: str | None = None,
+) -> tuple[ET.Element, int]:
+    """A new virtual input and the text position to insert it at.
+
+    With caption_end (a known object format) it is made from the blueprint and goes to
+    the end of the Virtual Inputs list; else it is copied from an existing virtual input
+    of the same kind and placed after it. Never on a page.
+    """
+    kind = "analog" if analog else "digital"
+    if caption_end is not None:
+        pattern, position = blueprints.virtual_input(analog), caption_end
+    else:
+        pattern = _vi_pattern(root, analog)
+        if pattern is None:
+            raise ProgramError(
+                f"No {kind} virtual input in the program to use as a pattern. Create "
+                "one in Loxone Config, save the project to the Miniserver, then try again."
+            )
+        _, position = _span(xml, pattern.get("U"))
+    vi = copy.deepcopy(pattern)
+    for el in vi.iter():
+        if el.get("U"):
+            el.set("U", new_uuid())
+    vi.set("Title", title)
+    vi.set("IName", f"VI{number}")
+    if analog:
+        vi.set("MinVal", "-1000000000")
+        vi.set("MaxVal", "1000000000")
+    vio = vi.find("IoData")
+    if vio is None:
+        vio = ET.SubElement(vi, "IoData")
+    vio.set("Visu", "false")
+    for attr, value_id in (("Pr", room), ("Cr", cat)):
+        if value_id:
+            vio.set(attr, value_id)
+        elif attr in vio.attrib:
+            del vio.attrib[attr]  # not the pattern's room or category
+    vi.tail = None
+    return vi, position
+
+
+def _vi_numbers(root: ET.Element) -> int:
+    return max((int(m.group(1)) for c in root.iter("C")
+                if (m := re.fullmatch(r"VI(\d+)", c.get("IName") or ""))), default=0)
+
+
 def find_blocks(xml: bytes, program_type: str) -> list[dict[str, str]]:
     """Blocks of a type in the program: [{uuid, name}] (for the dialog)."""
     root = ET.fromstring(xml)
@@ -303,9 +351,7 @@ def link_block(
     io = block.find("IoData")
     room = io.get("Pr") if io is not None else None
     cat = io.get("Cr") if io is not None else None
-    numbers = [int(m.group(1)) for c in root.iter("C")
-               if (m := re.fullmatch(r"VI(\d+)", c.get("IName") or ""))]
-    next_number = max(numbers, default=0)
+    next_number = _vi_numbers(root)
 
     caption = next((c for c in root.iter("C") if c.get("Type") == "VirtualInCaption"), None)
     use_blueprints = object_format(root) in blueprints.FORMATS and caption is not None
@@ -340,34 +386,9 @@ def link_block(
         changed = True
 
         if vi is None:
-            if use_blueprints:
-                pattern, vi_pos = blueprints.virtual_input(value.analog), caption_end
-            else:
-                pattern = _vi_pattern(root, value.analog)
-                if pattern is None:
-                    raise ProgramError(
-                        f"No {kind} virtual input in the program to use as a pattern. Create "
-                        "one in Loxone Config, save the project to the Miniserver, then try again."
-                    )
-                _, vi_pos = _span(xml, pattern.get("U"))
-            vi = copy.deepcopy(pattern)
-            for el in vi.iter():
-                if el.get("U"):
-                    el.set("U", new_uuid())
             next_number += 1
-            vi.set("Title", title)
-            vi.set("IName", f"VI{next_number}")
-            if value.analog:
-                vi.set("MinVal", "-1000000000")
-                vi.set("MaxVal", "1000000000")
-            vio = vi.find("IoData")
-            if vio is None:
-                vio = ET.SubElement(vi, "IoData")
-            vio.set("Visu", "false")
-            for attr, value_id in (("Pr", room), ("Cr", cat)):
-                if value_id:
-                    vio.set(attr, value_id)
-            vi.tail = None
+            vi, vi_pos = _create_vi(root, xml, caption_end if use_blueprints else None,
+                                    value.analog, title, next_number, room, cat)
             insertions.append((vi_pos, b"\n" + ET.tostring(vi, encoding="utf-8")))
             result.added.append(f"VirtualIn ({kind}): {title}")
             vis[title] = vi
@@ -445,3 +466,94 @@ def link(
         return result  # no archive: there is nothing to upload
     verify_xml(xml, new_xml, result, require_added=False)
     return _package(raw, original_check, new_xml, result)
+
+
+# ---- virtual inputs for tagged entities (on no page) -------------------------
+
+
+@dataclass(frozen=True)
+class TaggedInput:
+    """A virtual input for one tagged Home Assistant entity."""
+
+    key: str  # the entity's registry ID (stays the same when the entity is renamed)
+    title: str  # the virtual input's name in Loxone
+    analog: bool
+    uuid: str | None = None  # the virtual input made earlier, if any
+
+
+def tag_virtual_inputs(
+    xml: bytes, items: list[TaggedInput]
+) -> tuple[bytes, GenerateResult, dict[str, str]]:
+    """Create (or rename) one virtual input per item, in the Virtual Inputs list only.
+
+    A virtual input made earlier is found by its ID, so a rename in Loxone Config does
+    not break it; a new name from the dialog renames it. Nothing is placed on a page,
+    connected or removed. Returns the new XML, the result and key -> virtual input ID.
+    """
+    result = GenerateResult()
+    root = ET.fromstring(xml)
+    vis = [c for c in root.iter("C") if c.get("Type") == "VirtualIn" and c.get("U")]
+    by_uuid = {c.get("U"): c for c in vis}
+    caption = next((c for c in root.iter("C") if c.get("Type") == "VirtualInCaption"), None)
+    use_blueprints = object_format(root) in blueprints.FORMATS and caption is not None
+    caption_end = _inner_end(xml, caption.get("U")) if use_blueprints else None
+    next_number = _vi_numbers(root)
+    mine = {i.uuid for i in items if i.uuid and i.uuid in by_uuid}
+    taken = {(c.get("Title") or "").casefold() for c in vis if c.get("U") not in mine}
+    edits: list[tuple[int, int, bytes]] = []
+    uuids: dict[str, str] = {}
+
+    for item in items:
+        vi = by_uuid.get(item.uuid or "")
+        if vi is not None:
+            if (vi.get("Analog") == "true") != item.analog:
+                raise ProgramError(
+                    f"The virtual input {vi.get('Title')!r} is "
+                    f"{'analog' if vi.get('Analog') == 'true' else 'digital'}, but the entity "
+                    "now needs the other kind. Delete it in Loxone Config, then try again."
+                )
+            uuids[item.key] = item.uuid
+            if vi.get("Title") != item.title:
+                if item.title.casefold() in taken:
+                    raise ProgramError(f"A virtual input named {item.title!r} already exists")
+                old = vi.get("Title")
+                start, end = _span(xml, item.uuid)
+                vi.set("Title", item.title)
+                vi.tail = None
+                edits.append((start, end, ET.tostring(vi, encoding="utf-8")))
+                result.added.append(f"Renamed VirtualIn: {old} → {item.title}")
+            continue
+        if item.title.casefold() in taken:
+            raise ProgramError(
+                f"A virtual input named {item.title!r} already exists; choose another Loxone name"
+            )
+        next_number += 1
+        new, position = _create_vi(root, xml, caption_end, item.analog, item.title, next_number)
+        edits.append((position, position, b"\n" + ET.tostring(new, encoding="utf-8")))
+        taken.add(item.title.casefold())
+        uuids[item.key] = new.get("U")
+        result.added.append(f"VirtualIn ({'analog' if item.analog else 'digital'}): {item.title}")
+    if not edits:
+        return xml, result, uuids
+    new_xml = xml
+    for a, b, text in sorted(edits, key=lambda e: (e[0], e[1]), reverse=True):
+        new_xml = new_xml[:a] + text + new_xml[b:]
+    return _stamp(new_xml), result, uuids
+
+
+def tag(raw: bytes, items: list[TaggedInput]) -> tuple[GenerateResult, dict[str, str]]:
+    """Full offline run for tagged entities: check, create, verify, repack, re-check."""
+    original_check, xml = check_archive("original", raw)
+    if xml is None or not original_check.ok:
+        return GenerateResult(problems=["Original program: " + p for p in original_check.problems]), {}
+    try:
+        new_xml, result, uuids = tag_virtual_inputs(xml, items)
+    except ProgramError as err:
+        return GenerateResult(problems=[str(err)]), {}
+    result.warnings = original_check.warnings + result.warnings
+    if new_xml == xml:
+        result.checks["nothing_to_change"] = True
+        result.project = b"\xef\xbb\xbf" + xml
+        return result, uuids
+    verify_xml(xml, new_xml, result, require_added=False)
+    return _package(raw, original_check, new_xml, result), uuids
